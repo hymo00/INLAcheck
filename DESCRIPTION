@@ -1,0 +1,28 @@
+Package: LGMdiag
+Type: Package
+Title: Diagnostics for Latent Gaussian Models
+Version: 1.0.0
+Authors@R: person("Mohammad", "Alhyari", role = c("aut", "cre"),
+                  email = "hiari721@gmail.com")
+Description: Diagnostics for latent Gaussian models fitted with INLA or any
+    other Gaussian approximation. Version 1 provides a refit-free,
+    factorization-invariant check of latent Gaussianity (the v17
+    construction): for each predeclared block of the latent field, a single fitted
+    model gives the posterior mean of the fourth-order radial score (the
+    factorization-invariant average of the coordinatewise kurtosis score), an
+    attenuated severity, the information-retention fraction rho2, a universal
+    conservative certificate, and a refit-free Bayes factor against a
+    variance-matched reciprocal scale mixture. For Gaussian likelihoods a
+    descriptive posterior average of the exact fixed-hyperparameter
+    information-spectrum p-value is added. Candidate blocks can be passed
+    through a region-level Gaussian scale check and handed to the
+    reciprocal-mixture extension by conjugate tilting of the null fit.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Depends: R (>= 4.0)
+Imports: Matrix, methods, stats, utils
+Suggests: INLA, testthat (>= 3.0.0)
+Config/testthat/edition: 3
+Additional_repositories: https://inla.r-inla-download.org/R/stable
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 7.3.1

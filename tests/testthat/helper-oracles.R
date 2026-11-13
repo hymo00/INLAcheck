@@ -1,0 +1,76 @@
+## Test helpers: model builders and INDEPENDENT oracles. Oracles compute the
+## same quantities as the package by a different route, so agreement is a
+## real check (not code compared with itself).
+
+rel <- function(a, b) abs(a - b) / max(1, abs(b))
+
+rw1 <- function(n, tau = 1) { D <- diff(Diagonal(n)); tau * crossprod(D) }
+ar1 <- function(n, phi = 0.7, tau = 1) {
+  Q <- Matrix(0, n, n); diag(Q) <- c(1, rep(1 + phi^2, n - 2), 1)
+  for (i in 1:(n - 1)) Q[i, i + 1] <- Q[i + 1, i] <- -phi
+  forceSymmetric(as(tau * Q, "CsparseMatrix"))
+}
+
+## Gaussian likelihood y = x + noise, fixed theta: exact posterior.
+gauss_parts <- function(Q, y, tau_e, constr = NULL) {
+  n <- nrow(Q); Qp <- Q + Diagonal(n, tau_e)
+  mu <- as.numeric(solve(Qp, tau_e * y))
+  if (!is.null(constr)) {
+    S <- solve(as.matrix(Qp)); A <- constr
+    mu <- as.numeric(mu - S %*% t(A) %*% solve(A %*% S %*% t(A), A %*% mu))
+  }
+  hb_fit_parts(list(Q), list(Qp), list(mu), 1, constr = constr, likelihood = "gaussian")
+}
+
+## A parts object only used for its prior (block validation).
+prior_parts <- function(Q, constr = NULL) {
+  n <- nrow(Q); mu <- numeric(n)
+  hb_fit_parts(list(Q), list(Q + Diagonal(n, 1)), list(mu), 1, constr = constr)
+}
+
+## M from (b, A) by raw Gaussian moments of Q = ||X||^2 (loses digits for large m).
+M_moments <- function(b, A) {
+  m <- length(b); C <- diag(m) - A
+  EQ <- sum(diag(C)) + sum(b^2)
+  VQ <- 2 * sum(C * C) + 4 * as.numeric(crossprod(b, C %*% b))
+  (VQ + EQ^2) / 4 - (m + 2) / 2 * EQ + m * (m + 2) / 4
+}
+
+## Laguerre coordinates of the posterior law of Q by the cumulant recursion
+## (an independent route to eq:Mk); M = 2 * c[3].
+M_laguerre <- function(b, A, n_max = 2L) {
+  m <- length(b); E <- -(A + t(A)) / 2
+  g <- numeric(n_max); Ej <- diag(m)
+  for (nn in seq_len(n_max)) {
+    En <- Ej %*% E
+    g[nn] <- (-1)^nn * (sum(diag(En)) / (2 * nn) + 0.5 * as.numeric(crossprod(b, Ej %*% b)))
+    Ej <- En
+  }
+  cc <- numeric(n_max + 1L); cc[1] <- 1
+  for (nn in seq_len(n_max)) cc[nn + 1L] <- sum(seq_len(nn) * g[seq_len(nn)] * cc[nn:1]) / nn
+  2 * cc[3]
+}
+
+## The package's M, called from (b, A).
+M_bA <- function(b, A) {
+  ev <- eigen((A + t(A)) / 2, symmetric = TRUE)
+  hb_M_node(ev$values, as.numeric(crossprod(ev$vectors, b)))
+}
+
+## Upper quantile and expected-shortfall critical value of S_m(Q).
+quantile_upper <- function(m, alpha)
+  uniroot(function(t) hb_score_tail(t, m) - alpha, c(-(m + 2) / 2, 1e4), tol = 1e-12)$root
+crit_upper <- function(m, alpha) { q <- quantile_upper(m, alpha); q + hb_stoploss(q, m) / alpha }
+
+## Draws of Qx ~ N(0, Q) for a (possibly intrinsic) Q.
+draw_Qx <- function(Q, R) {
+  n <- nrow(Q); ch <- Cholesky(forceSymmetric(Q + Diagonal(n, 1e-9 * mean(diag(Q)))), super = FALSE)
+  L <- as(ch, "sparseMatrix"); P <- as(ch, "pMatrix")
+  as.matrix(crossprod(P, L %*% matrix(rnorm(n * R), n, R)))
+}
+
+## Dense log marginal likelihood of y = x + e, x ~ N(0, Qm^{-1}), e ~ N(0, I/tau_e).
+lml_dense <- function(Qm, y, tau_e) {
+  S <- solve(Qm) + diag(length(y)) / tau_e
+  as.numeric(-0.5 * determinant(S)$modulus - 0.5 * y %*% solve(S, y))
+}
