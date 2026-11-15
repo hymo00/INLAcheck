@@ -8,16 +8,16 @@ test_that("expected-shortfall critical values match tabulated values", {
 
 test_that("p_cert at the critical value equals alpha; worked examples", {
   for (m in c(1, 5, 20)) for (al in c(.05, .01))
-    expect_lt(abs(hb_pcert(crit_upper(m, al), m) - al), 1e-6)
-  expect_lt(abs(hb_pcert(11, 5) - 0.0492), 5e-4)
-  expect_lt(abs(hb_pcert(90, 20) - 0.00781), 5e-5)
+    expect_lt(abs(sb_pcert(crit_upper(m, al), m) - al), 1e-6)
+  expect_lt(abs(sb_pcert(11, 5) - 0.0492), 5e-4)
+  expect_lt(abs(sb_pcert(90, 20) - 0.00781), 5e-5)
 })
 
 test_that("stop-loss and expected shortfall agree with Monte Carlo", {
   set.seed(10)
   for (m in c(1, 5)) {
-    S <- hb_score(rchisq(2e6, m), m)
-    for (t in c(0, 3)) expect_lt(rel(hb_stoploss(t, m), mean(pmax(S - t, 0))), 0.01)
+    S <- sb_score(rchisq(2e6, m), m)
+    for (t in c(0, 3)) expect_lt(rel(sb_stoploss(t, m), mean(pmax(S - t, 0))), 0.01)
     qq <- quantile(S, 0.99); expect_lt(rel(crit_upper(m, 0.01), mean(S[S >= qq])), 0.02)
   }
 })
@@ -28,8 +28,8 @@ test_that("the certificate is sharp: the degenerate observation attains alpha", 
   ## Hence P(M >= c+) = alpha exactly; check both ingredients.
   for (m in c(1, 5, 20)) for (al in c(.05, .01)) {
     q <- quantile_upper(m, al); cp <- crit_upper(m, al)
-    expect_lt(abs(hb_score_tail(q, m) - al), 1e-10)
-    expect_lt(abs((hb_stoploss(q, m) + q * al) / al - cp), 1e-10)   # E[S 1{S>=q}] / alpha
+    expect_lt(abs(sb_score_tail(q, m) - al), 1e-10)
+    expect_lt(abs((sb_stoploss(q, m) + q * al) / al - cp), 1e-10)   # E[S 1{S>=q}] / alpha
     expect_lt(-al * cp / (1 - al), cp)
   }
 })
@@ -44,10 +44,10 @@ test_that("null variance of M is p4 + p2^2/2 (Gaussian likelihood)", {
 test_that("p_spec: isotropic closed form and general-spectrum Monte Carlo", {
   set.seed(13)
   a0 <- 0.6; m <- 4; Mv <- 1.3; W <- rchisq(1e6, m)
-  expect_lt(abs(hb_pspec(Mv, rep(a0, m)) - mean(a0^2 * hb_score(W, m) >= Mv)), 2e-3)
+  expect_lt(abs(sb_pspec(Mv, rep(a0, m)) - mean(a0^2 * sb_score(W, m) >= Mv)), 2e-3)
   a <- c(0.1, 0.4, 0.7, 0.9); Z <- matrix(rchisq(4e6, 1), 4)
   Ms <- colSums(a * (Z - 1))^2 / 4 - colSums(a^2 * Z) + sum(a^2) / 2
-  expect_lt(abs(hb_pspec(0.8, a, R = 4e5) - mean(Ms >= 0.8)), 3e-3)
+  expect_lt(abs(sb_pspec(0.8, a, R = 4e5) - mean(Ms >= 0.8)), 3e-3)
 })
 
 test_that("null sizes on an AR(1) chain: p_cert <= alpha, p_spec ~ alpha", {
@@ -57,9 +57,9 @@ test_that("null sizes on an AR(1) chain: p_cert <= alpha, p_spec ~ alpha", {
   pc <- ps <- numeric(nrep)
   for (r in seq_len(nrep)) {
     y <- backsolve(R, rnorm(n)) + rnorm(n)
-    cr <- hb_block_core(gauss_parts(Q, y, 1), V)
-    M0 <- hb_M_node(cr$a, cr$d)
-    pc[r] <- hb_pcert(M0, 4); ps[r] <- hb_pspec(M0, cr$a, G = G)
+    cr <- sb_block_core(gauss_parts(Q, y, 1), V)
+    M0 <- sb_M_node(cr$a, cr$d)
+    pc[r] <- sb_pcert(M0, 4); ps[r] <- sb_pspec(M0, cr$a, G = G)
   }
   se <- function(p) 2.5 * sqrt(p * (1 - p) / nrep)
   expect_lte(mean(pc <= .05), .05 + se(.05))

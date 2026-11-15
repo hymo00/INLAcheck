@@ -19,13 +19,13 @@ gauss_parts <- function(Q, y, tau_e, constr = NULL) {
     S <- solve(as.matrix(Qp)); A <- constr
     mu <- as.numeric(mu - S %*% t(A) %*% solve(A %*% S %*% t(A), A %*% mu))
   }
-  hb_fit_parts(list(Q), list(Qp), list(mu), 1, constr = constr, likelihood = "gaussian")
+  sb_fit_parts(list(Q), list(Qp), list(mu), 1, constr = constr, likelihood = "gaussian")
 }
 
 ## A parts object only used for its prior (block validation).
 prior_parts <- function(Q, constr = NULL) {
   n <- nrow(Q); mu <- numeric(n)
-  hb_fit_parts(list(Q), list(Q + Diagonal(n, 1)), list(mu), 1, constr = constr)
+  sb_fit_parts(list(Q), list(Q + Diagonal(n, 1)), list(mu), 1, constr = constr)
 }
 
 ## M from (b, A) by raw Gaussian moments of Q = ||X||^2 (loses digits for large m).
@@ -54,13 +54,13 @@ M_laguerre <- function(b, A, n_max = 2L) {
 ## The package's M, called from (b, A).
 M_bA <- function(b, A) {
   ev <- eigen((A + t(A)) / 2, symmetric = TRUE)
-  hb_M_node(ev$values, as.numeric(crossprod(ev$vectors, b)))
+  sb_M_node(ev$values, as.numeric(crossprod(ev$vectors, b)))
 }
 
 ## Upper quantile and expected-shortfall critical value of S_m(Q).
 quantile_upper <- function(m, alpha)
-  uniroot(function(t) hb_score_tail(t, m) - alpha, c(-(m + 2) / 2, 1e4), tol = 1e-12)$root
-crit_upper <- function(m, alpha) { q <- quantile_upper(m, alpha); q + hb_stoploss(q, m) / alpha }
+  uniroot(function(t) sb_score_tail(t, m) - alpha, c(-(m + 2) / 2, 1e4), tol = 1e-12)$root
+crit_upper <- function(m, alpha) { q <- quantile_upper(m, alpha); q + sb_stoploss(q, m) / alpha }
 
 ## Draws of Qx ~ N(0, Q) for a (possibly intrinsic) Q.
 draw_Qx <- function(Q, R) {

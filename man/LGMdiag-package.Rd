@@ -7,7 +7,7 @@
 \title{LGMdiag: diagnostics for latent Gaussian models}
 \description{
 Version 1 provides one diagnostic, the refit-free check of latent
-Gaussianity in \code{\link[=heavytail]{heavytail()}}. It follows the v17 construction document. Reading order:
+Gaussianity in \code{\link[=strain_test]{strain_test()}}. It follows the v17 construction document. Reading order:
 \enumerate{
 \item \code{parts.R}       the fit object: prior/posterior precisions, means, weights
 \item \code{pivot.R}       Step 1: block -> whitened pivot -> posterior (b, C) -> (a, d)
@@ -20,12 +20,17 @@ Gaussianity in \code{\link[=heavytail]{heavytail()}}. It follows the v17 constru
 }
 }
 \details{
-Workflow: \code{\link[=hb_from_inla]{hb_from_inla()}} -> \code{\link[=heavytail]{heavytail()}} -> \code{\link[=hb_classify]{hb_classify()}} ->
-\code{\link[=hb_scale_check]{hb_scale_check()}} -> \code{\link[=hb_extend]{hb_extend()}} -> verification refit (\code{\link[=hb_generic3]{hb_generic3()}},
-\code{\link[=hb_delta_s]{hb_delta_s()}}).
+Workflow: \code{\link[=sb_from_inla]{sb_from_inla()}} -> \code{\link[=strain_test]{strain_test()}} -> \code{\link[=sb_classify]{sb_classify()}} ->
+\code{\link[=sb_scale_check]{sb_scale_check()}} -> \code{\link[=sb_extend]{sb_extend()}} -> verification refit (\code{\link[=sb_generic3]{sb_generic3()}},
+\code{\link[=sb_delta_s]{sb_delta_s()}}).
 }
 \author{
-\strong{Maintainer}: Mohammad Alhyari \email{mohammad.alhyari@kaust.edu.sa}
+\strong{Maintainer}: Mohammad Alhyari \email{hiari721@gmail.com}
+
+Authors:
+\itemize{
+  \item Mohammad Alhyari \email{hiari721@gmail.com}
+}
 
 }
 \keyword{internal}

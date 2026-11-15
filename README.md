@@ -2,8 +2,8 @@
 
 Diagnostics for latent Gaussian models (LGMs). Version 1 provides one
 diagnostic: a refit-free, factorization-invariant check of latent Gaussianity,
-`heavytail()`, following the **v17 construction document**. The input is one
-Gaussian fit (INLA, or any Gaussian approximation passed to `hb_fit_parts()`). For each
+`strain_test()`, following the **v17 construction document**. The input is one
+Gaussian fit (INLA, or any Gaussian approximation passed to `sb_fit_parts()`). For each
 predeclared block the package reports the statistic `M`, the attenuated
 severity `kappa_hat`, the information retention `rho2`, the universal
 certificate `p_cert`, the reciprocal-mixture Bayes factor, and (for a
@@ -23,27 +23,27 @@ install.packages("LGMdiag_1.0.0.tar.gz", repos = NULL, type = "source")
 remotes::install_github("<github-user>/LGMdiag")
 ```
 
-INLA is optional; only `hb_from_inla()` needs it.
+INLA is optional; only `sb_from_inla()` needs it.
 
 ## Usage
 
 ```r
 library(LGMdiag)
-parts  <- hb_from_inla(fit)                      # fit with control.compute = list(config = TRUE)
-hb_check_parts(parts)                            # always look at this for a new kind of model
-blocks <- hb_blocks_windows(idx, width = 4)      # PREDECLARED
-res    <- heavytail(parts, blocks); res          # Steps 1-9
-cl     <- hb_classify(res, B = 1)                # Step 10
-sc     <- hb_scale_check(parts, region, blocks[cl$candidates])   # Step 12
-ex     <- hb_extend(parts, blocks[persisting], subblocks = ..., report_idx = ...)  # Step 13
-hb_delta_s(logml_refit, logml_null, ex$logB[ex$refit_config])     # eq:Delta
+parts  <- sb_from_inla(fit)                      # fit with control.compute = list(config = TRUE)
+sb_check_parts(parts)                            # always look at this for a new kind of model
+blocks <- sb_blocks_windows(idx, width = 4)      # PREDECLARED
+res    <- strain_test(parts, blocks); res          # Steps 1-9
+cl     <- sb_classify(res, B = 1)                # Step 10
+sc     <- sb_scale_check(parts, region, blocks[cl$candidates])   # Step 12
+ex     <- sb_extend(parts, blocks[persisting], subblocks = ..., report_idx = ...)  # Step 13
+sb_delta_s(logml_refit, logml_null, ex$logB[ex$refit_config])     # eq:Delta
 ```
 
 ## Code layout (read in this order)
 
 | file | v17 | what it computes |
 |---|---|---|
-| `parts.R` | -- | the fit object; the one place the posterior covariance is touched (`hb_sigma_times`) |
+| `parts.R` | -- | the fit object; the one place the posterior covariance is touched (`sb_sigma_times`) |
 | `pivot.R` | Step 1, eq:whiten, eq:conditional-pivot, eq:bC | block -> whitening map `T` -> posterior `(b, C)` -> spectrum `(a, d)` |
 | `score.R` | Steps 2-3, eq:score, eq:Mk, eq:rho | `M`, `kappa_hat`, `rho2` from `(a, d)` |
 | `calibration.R` | Steps 4-5 | `p_cert` (closed form), `p_spec` (spectral law) |
@@ -51,11 +51,11 @@ hb_delta_s(logml_refit, logml_null, ex$logB[ex$refit_config])     # eq:Delta
 | `diagnose.R` | Steps 8-10 | loop over nodes x blocks, averaging over nodes, classification |
 | `extension.R` | Steps 11-13 | lift, conjugate tilt, region scale check, handoff, generic3, `Delta_s` |
 | `blocks.R` | Sec. Predeclaration | block families, validation, merging |
-| `inla.R` | Sec. Implementation notes | INLA `configs` -> `hb_parts`, with verification |
+| `inla.R` | Sec. Implementation notes | INLA `configs` -> `sb_parts`, with verification |
 
-For one block at one node, the whole diagnostic is `hb_block_core()` giving
-`(a, d)`, followed by `hb_M_node(a, d)`, `hb_rho2(a)` and
-`hb_logbf_node(a, d, gamma)`. `inst/walkthrough.R` recomputes each step by
+For one block at one node, the whole diagnostic is `sb_block_core()` giving
+`(a, d)`, followed by `sb_M_node(a, d)`, `sb_rho2(a)` and
+`sb_logbf_node(a, d, gamma)`. `inst/walkthrough.R` recomputes each step by
 hand.
 
 See `NEWS.md` for the version history.
@@ -63,7 +63,7 @@ See `NEWS.md` for the version history.
 ## Still open
 
 - **A live-INLA regression test.** Fit a Gaussian-likelihood RW1 and an AR1 in
-  R-INLA, run `hb_check_parts()` (the curvature should be the constant noise
+  R-INLA, run `sb_check_parts()` (the curvature should be the constant noise
   precision), and compare `(b, C)` with a dense computation from the same `Q`.
 - **The component-level scale check (Step 12, item 1)**, which asks whether
   the hyperprior dominates. It is not automated.

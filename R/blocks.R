@@ -4,14 +4,14 @@
 
 #' Neighbour lists of the graph of Q.
 #' @noRd
-hb_adjacency <- function(Q) {
+sb_adjacency <- function(Q) {
   Qs <- methods::as(Matrix::drop0(Q), "TsparseMatrix")
   split(Qs@j + 1L, factor(Qs@i + 1L, levels = seq_len(nrow(Q))))
 }
 
 #' Markov blanket of V: neighbours outside V.
 #' @noRd
-hb_boundary <- function(adj, V) setdiff(unique(unlist(adj[V], use.names = FALSE)), V)
+sb_boundary <- function(adj, V) setdiff(unique(unlist(adj[V], use.names = FALSE)), V)
 
 #' Contiguous windows of an index vector
 #'
@@ -20,7 +20,7 @@ hb_boundary <- function(adj, V) setdiff(unique(unlist(adj[V], use.names = FALSE)
 #' @param step step between windows; `step < width` gives overlapping windows.
 #' @return a list of integer vectors.
 #' @export
-hb_blocks_windows <- function(idx, width, step = width) {
+sb_blocks_windows <- function(idx, width, step = width) {
   starts <- seq(1L, length(idx) - width + 1L, by = step)
   lapply(starts, function(s) as.integer(idx[s:(s + width - 1L)]))
 }
@@ -32,8 +32,8 @@ hb_blocks_windows <- function(idx, width, step = width) {
 #' @param idx optional subset of indices to partition (e.g. one component).
 #' @return a list of disjoint integer vectors covering `idx`.
 #' @export
-hb_blocks_from_graph <- function(Q, target_size = 5L, idx = seq_len(nrow(Q))) {
-  adj <- hb_adjacency(Q)
+sb_blocks_from_graph <- function(Q, target_size = 5L, idx = seq_len(nrow(Q))) {
+  adj <- sb_adjacency(Q)
   free <- rep(FALSE, nrow(Q)); free[idx] <- TRUE
   blocks <- list()
   for (seed in idx) {
@@ -58,7 +58,7 @@ hb_blocks_from_graph <- function(Q, target_size = 5L, idx = seq_len(nrow(Q))) {
 #' @param V a block.
 #' @param J number of pieces.
 #' @export
-hb_subblocks <- function(V, J = 2L) {
+sb_subblocks <- function(V, J = 2L) {
   J <- min(J, length(V))
   unname(split(as.integer(V), cut(seq_along(V), J, labels = FALSE)))
 }
@@ -69,14 +69,14 @@ hb_subblocks <- function(V, J = 2L) {
 #' pivot (v17 Step 1), and, when the fit carries component information, that
 #' no block straddles two latent components.
 #' @param blocks list of blocks.
-#' @param parts an `hb_parts` object.
-#' @param pivot as in [heavytail()].
+#' @param parts an `sb_parts` object.
+#' @param pivot as in [strain_test()].
 #' @param max_size largest allowed block.
 #' @return `list(ok, problems, notes)`.
 #' @export
-hb_validate_blocks <- function(blocks, parts, pivot = c("auto", "marginal", "conditional"),
+sb_validate_blocks <- function(blocks, parts, pivot = c("auto", "marginal", "conditional"),
                                max_size = 50L) {
-  pivot <- hb_resolve_pivot(parts, match.arg(pivot))
+  pivot <- sb_resolve_pivot(parts, match.arg(pivot))
   Q <- parts$Qprior[[1]]; n <- parts$n
   all_idx <- unlist(blocks); problems <- notes <- character(0)
   if (any(all_idx < 1 | all_idx > n)) problems <- c(problems, "block indices out of range")
@@ -85,12 +85,12 @@ hb_validate_blocks <- function(blocks, parts, pivot = c("auto", "marginal", "con
     problems <- c(problems, sprintf("%d block(s) exceed max_size = %d",
                                     sum(lengths(blocks) > max_size), max_size))
   bad <- which(vapply(blocks, function(V)
-    inherits(try(hb_pivot_map(Q[V, V, drop = FALSE], V, parts$constr, pivot), silent = TRUE), "try-error"), TRUE))
+    inherits(try(sb_pivot_map(Q[V, V, drop = FALSE], V, parts$constr, pivot), silent = TRUE), "try-error"), TRUE))
   if (length(bad))
     problems <- c(problems, sprintf("inadmissible %s pivot for block(s) %s", pivot,
                                     paste(utils::head(bad, 5), collapse = ", ")))
   if (!is.null(parts$contents)) {
-    comp <- hb_block_component(parts, blocks)
+    comp <- sb_block_component(parts, blocks)
     if (any(comp == "SPANS-COMPONENTS"))
       problems <- c(problems, sprintf("%d block(s) straddle two latent components",
                                       sum(comp == "SPANS-COMPONENTS")))
@@ -102,7 +102,7 @@ hb_validate_blocks <- function(blocks, parts, pivot = c("auto", "marginal", "con
 #' unions. Required by the extension: the product of tilts is only a proper
 #' Gaussian for non-adjacent blocks (prop:multi).
 #' @noRd
-hb_merge_adjacent <- function(blocks, Q) {
+sb_merge_adjacent <- function(blocks, Q) {
   L <- length(blocks); if (L <= 1) return(blocks)
   comp <- seq_len(L)
   for (i in 1:(L - 1)) for (j in (i + 1):L) {
@@ -113,15 +113,15 @@ hb_merge_adjacent <- function(blocks, Q) {
   unname(lapply(split(blocks, comp), function(bl) sort(unique(unlist(bl)))))
 }
 
-## ---- latent components (needs parts$contents, set by hb_from_inla) -------
+## ---- latent components (needs parts$contents, set by sb_from_inla) -------
 
 #' Latent indices of one model component
-#' @param parts an `hb_parts` object built by [hb_from_inla()].
+#' @param parts an `sb_parts` object built by [sb_from_inla()].
 #' @param tag component name as in the INLA formula.
 #' @export
-hb_component_index <- function(parts, tag) {
+sb_component_index <- function(parts, tag) {
   ct <- parts$contents
-  if (is.null(ct)) stop("this hb_parts object carries no component information", call. = FALSE)
+  if (is.null(ct)) stop("this sb_parts object carries no component information", call. = FALSE)
   i <- match(tag, ct$tag)
   if (is.na(i)) stop("no component '", tag, "'; available: ", paste(ct$tag, collapse = ", "),
                      call. = FALSE)
@@ -129,15 +129,15 @@ hb_component_index <- function(parts, tag) {
 }
 
 #' Graph blocks inside one model component
-#' @inheritParams hb_component_index
+#' @inheritParams sb_component_index
 #' @param target_size block size to aim for.
 #' @export
-hb_blocks_component <- function(parts, tag, target_size = 4L) {
-  hb_blocks_from_graph(parts$Qprior[[1]], target_size, idx = hb_component_index(parts, tag))
+sb_blocks_component <- function(parts, tag, target_size = 4L) {
+  sb_blocks_from_graph(parts$Qprior[[1]], target_size, idx = sb_component_index(parts, tag))
 }
 
 #' @noRd
-hb_block_component <- function(parts, blocks) {
+sb_block_component <- function(parts, blocks) {
   ct <- parts$contents; ends <- ct$start + ct$length - 1L
   vapply(blocks, function(V) {
     hit <- which(vapply(seq_along(ct$tag), function(i) all(V >= ct$start[i] & V <= ends[i]), TRUE))

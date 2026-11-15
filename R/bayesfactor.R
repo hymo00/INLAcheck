@@ -10,14 +10,14 @@
 #' gamma for a design severity: solve 3 (g - 1)^2 / g = kappa, g > 1.
 #' (g^2 - (2 + kappa/3) g + 1 = 0.)
 #' @noRd
-hb_gamma <- function(kappa = 3) {
+sb_gamma <- function(kappa = 3) {
   s <- 2 + kappa / 3
   (s + sqrt(s^2 - 4)) / 2
 }
 
 #' log B(s) (eq:Bs); NA when the Gaussian approximation's MGF diverges.
 #' @noRd
-hb_logB <- function(s, a, d) {
+sb_logB <- function(s, a, d) {
   g <- 1 + a * (s - 1)
   if (any(g <= 0)) return(NA_real_)
   -0.5 * sum(log(g)) + 0.5 * (s - 1) * sum(d^2 / g)
@@ -26,8 +26,8 @@ hb_logB <- function(s, a, d) {
 #' Both reciprocal components and their mixture at one node.
 #' @return c(logB_minus, logB_plus, logBF); all NA if the integrity check fails.
 #' @noRd
-hb_logbf_node <- function(a, d, gamma) {
+sb_logbf_node <- function(a, d, gamma) {
   if (!all(a > -1 / (gamma - 1))) return(c(NA_real_, NA_real_, NA_real_))
-  lm <- hb_logB(1 / gamma, a, d); lp <- hb_logB(gamma, a, d)
+  lm <- sb_logB(1 / gamma, a, d); lp <- sb_logB(gamma, a, d)
   c(lm, lp, logsumexp(c(log(gamma / (gamma + 1)) + lm, log(1 / (gamma + 1)) + lp)))
 }

@@ -18,7 +18,7 @@
 #' Resolve the pivot choice for a fit.
 #' "auto" = conditional when constraints exist, marginal otherwise (identical then).
 #' @noRd
-hb_resolve_pivot <- function(parts, pivot = c("auto", "marginal", "conditional")) {
+sb_resolve_pivot <- function(parts, pivot = c("auto", "marginal", "conditional")) {
   pivot <- match.arg(pivot)
   if (pivot == "auto") pivot <- if (is.null(parts$constr)) "marginal" else "conditional"
   if (pivot == "marginal" && !is.null(parts$constr)) {
@@ -37,7 +37,7 @@ hb_resolve_pivot <- function(parts, pivot = c("auto", "marginal", "conditional")
 #' Whitening map T for block V (d x |V|), from the block's prior precision QVV.
 #' Taking QVV (not Q) lets the extension re-whiten under a tilted precision.
 #' @noRd
-hb_pivot_map <- function(QVV, V, constr = NULL, pivot = "conditional") {
+sb_pivot_map <- function(QVV, V, constr = NULL, pivot = "conditional") {
   QVV <- as.matrix(QVV); QVV <- (QVV + t(QVV)) / 2
   m <- length(V)
   if (pivot == "marginal" || is.null(constr)) {
@@ -55,7 +55,7 @@ hb_pivot_map <- function(QVV, V, constr = NULL, pivot = "conditional") {
 
 #' Posterior of the block pivot at one node (eq:bC)
 #'
-#' @param parts an `hb_parts` object.
+#' @param parts an `sb_parts` object.
 #' @param V integer latent indices of the block.
 #' @param k integration node.
 #' @param pivot `"marginal"` or `"conditional"` (already resolved).
@@ -64,12 +64,12 @@ hb_pivot_map <- function(QVV, V, constr = NULL, pivot = "conditional") {
 #' @return list with `b`, `C`, `a`, `U`, `d` (= U'b), `W`, `F`, `T`, `m`
 #'   (pivot dimension) and `size` (= |V|).
 #' @noRd
-hb_block_core <- function(parts, V, k = 1L, pivot = "marginal", SQ = NULL) {
+sb_block_core <- function(parts, V, k = 1L, pivot = "marginal", SQ = NULL) {
   Q <- parts$Qprior[[k]]
-  map <- hb_pivot_map(Q[V, V, drop = FALSE], V, parts$constr, pivot)
+  map <- sb_pivot_map(Q[V, V, drop = FALSE], V, parts$constr, pivot)
   T <- map$T
   QcV <- Q[, V, drop = FALSE]
-  if (is.null(SQ)) SQ <- hb_sigma_times(parts, k, QcV)        # Sigma_c Q_{.V}
+  if (is.null(SQ)) SQ <- sb_sigma_times(parts, k, QcV)        # Sigma_c Q_{.V}
   G <- as.matrix(Matrix::crossprod(QcV, SQ))                    # Q_{V.} Sigma_c Q_{.V}
   C <- T %*% ((G + t(G)) / 2) %*% t(T); C <- (C + t(C)) / 2
   b <- as.numeric(T %*% as.numeric(Matrix::crossprod(QcV, parts$mu[[k]] - parts$mu0[[k]])))

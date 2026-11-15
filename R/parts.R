@@ -1,13 +1,13 @@
 ## parts.R -- the fit object every other function consumes.
 ##
-## An `hb_parts` object holds, for each hyperparameter integration node k:
+## An `sb_parts` object holds, for each hyperparameter integration node k:
 ##   Qprior[[k]]  prior precision Q(theta_k)                 (may be intrinsic)
 ##   Qpost[[k]]   precision of the Gaussian approximation Q(theta_k) + D_k
 ##   mu[[k]]      mean of that Gaussian approximation
 ##   mu0[[k]]     prior mean (default 0)
 ##   w[k]         integration weight omega_k (normalised)
 ## plus an optional constraint matrix `constr` (constr %*% (x - mu0) = 0).
-## This is the seam between INLA and the method: hb_from_inla() builds one,
+## This is the seam between INLA and the method: sb_from_inla() builds one,
 ## and nothing downstream knows about INLA.
 
 #' Assemble the fit object used by every other function
@@ -24,9 +24,9 @@
 #'   edge-mass check of the extension).
 #' @param likelihood observation family. Only `"gaussian"` unlocks the
 #'   fixed-hyperparameter spectral p-value (v17 Step 5).
-#' @return an object of class `hb_parts`.
+#' @return an object of class `sb_parts`.
 #' @export
-hb_fit_parts <- function(Qprior, Qpost, mu, weights, mu0 = NULL, constr = NULL,
+sb_fit_parts <- function(Qprior, Qpost, mu, weights, mu0 = NULL, constr = NULL,
                          theta = NULL, likelihood = "unknown") {
   K <- length(Qprior)
   stopifnot(length(Qpost) == K, length(mu) == K, length(weights) == K,
@@ -62,14 +62,14 @@ hb_fit_parts <- function(Qprior, Qpost, mu, weights, mu0 = NULL, constr = NULL,
                  w = weights / sum(weights), K = K, n = n,
                  constr = constr, kriging = kriging, theta = theta,
                  likelihood = tolower(likelihood)),
-            class = "hb_parts")
+            class = "sb_parts")
 }
 
 #' Sigma_c %*% B at node k: posterior covariance times a matrix, using the
 #' stored Cholesky factor and the kriging correction when constraints exist.
 #' This is the only place the posterior covariance is touched.
 #' @noRd
-hb_sigma_times <- function(parts, k, B) {
+sb_sigma_times <- function(parts, k, B) {
   out <- as.matrix(Matrix::solve(parts$factors[[k]], B))
   if (!is.null(parts$kriging)) {
     kr <- parts$kriging[[k]]
@@ -78,17 +78,17 @@ hb_sigma_times <- function(parts, k, B) {
   out
 }
 
-#' Sanity checks on an hb_parts object
+#' Sanity checks on an sb_parts object
 #'
 #' Cheap structural checks worth running on every new INLA fit before trusting
 #' any output: symmetry, that the likelihood curvature `Qpost - Qprior` has a
 #' nonnegative diagonal (log-concave likelihoods), and, for a Gaussian
 #' likelihood with identity observation matrix, that it is a constant diagonal
 #' (v17 Sec. "Implementation notes").
-#' @param parts an `hb_parts` object.
+#' @param parts an `sb_parts` object.
 #' @return a data frame with one row per node.
 #' @export
-hb_check_parts <- function(parts) {
+sb_check_parts <- function(parts) {
   do.call(rbind, lapply(seq_len(parts$K), function(k) {
     D <- parts$Qpost[[k]] - parts$Qprior[[k]]
     dg <- Matrix::diag(D)

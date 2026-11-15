@@ -12,7 +12,7 @@
 
 ## ---- reference law of S_m(Q), Q ~ chi^2_m --------------------------------
 
-#' E[Q^j 1{Q > u}] (upper) or E[Q^j 1{Q < u}] (lower) for Q ~ chi^2_m.
+#' `E[Q^j 1{Q > u}]` (upper) or `E[Q^j 1{Q < u}]` (lower) for Q ~ chi^2_m.
 #' Uses Q^j f_m(q) = 2^j (m/2)_j f_{m+2j}(q).
 #' @noRd
 chisq_trunc_mom <- function(j, u, m, upper = TRUE) {
@@ -22,16 +22,16 @@ chisq_trunc_mom <- function(j, u, m, upper = TRUE) {
 
 #' P{S_m(Q) > t}. Two-sided in Q because S_m(q) = (q - K)^2/4 - K/2, K = m + 2.
 #' @noRd
-hb_score_tail <- function(t, m) {
+sb_score_tail <- function(t, m) {
   K <- m + 2; r2 <- 4 * t + 2 * K
   if (r2 <= 0) return(1)
   r <- sqrt(r2)
   stats::pchisq(K + r, m, lower.tail = FALSE) + (if (K - r > 0) stats::pchisq(K - r, m) else 0)
 }
 
-#' Stop-loss transform E[(S_m(Q) - t)_+].
+#' Stop-loss transform `E[(S_m(Q) - t)_+]`.
 #' @noRd
-hb_stoploss <- function(t, m) {
+sb_stoploss <- function(t, m) {
   K <- m + 2; r2 <- 4 * t + 2 * K
   if (r2 <= 0) return(-t)                       # S >= t a.s. and E S = 0
   r <- sqrt(r2)
@@ -53,14 +53,14 @@ hb_stoploss <- function(t, m) {
 #' @param m pivot dimension.
 #' @return the p-value.
 #' @export
-hb_pcert <- function(M, m) {
+sb_pcert <- function(M, m) {
   if (!is.finite(M) || M <= 0) return(1)
   lo <- -(m + 2) / 2                            # S_m >= lo almost surely
-  f <- function(t) hb_stoploss(t, m) + (t - M) * hb_score_tail(t, m)
+  f <- function(t) sb_stoploss(t, m) + (t - M) * sb_score_tail(t, m)
   fu <- f(M)
-  if (fu <= 0) return(hb_score_tail(M, m))
+  if (fu <= 0) return(sb_score_tail(M, m))
   t0 <- stats::uniroot(f, c(lo, M), f.lower = -M, f.upper = fu, tol = 1e-12)$root
-  min(1, hb_score_tail(t0, m))
+  min(1, sb_score_tail(t0, m))
 }
 
 ## ---- Gaussian-likelihood spectral law ------------------------------------
@@ -76,10 +76,10 @@ hb_pcert <- function(M, m) {
 #' @param R number of draws when `G` is not supplied.
 #' @return the p-value.
 #' @export
-hb_pspec <- function(M, a, G = NULL, R = 1e5L) {
+sb_pspec <- function(M, a, G = NULL, R = 1e5L) {
   m <- length(a); a <- pmax(a, 0)
   if (max(a) <= 0) return(if (M > 0) 0 else 1)     # uninformed: M = 0 a.s.
-  if (max(a) - min(a) <= 1e-8 * max(a)) return(hb_score_tail(M / a[1]^2, m))
+  if (max(a) - min(a) <= 1e-8 * max(a)) return(sb_score_tail(M / a[1]^2, m))
   if (is.null(G)) G <- matrix(stats::rchisq(m * R, 1), m)
   G <- G[seq_len(m), , drop = FALSE]
   U <- colSums(a * (G - 1)); V <- colSums(a^2 * G)
