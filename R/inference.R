@@ -1,4 +1,44 @@
-## calibration.R -- v17 Steps 4 and 5.
+## inference.R -- v17 Steps 2-7: score, calibration, and Bayes factor.
+##
+## Score (Steps 2-3): the radial score and its posterior summaries.
+## Calibration (Steps 4-5): conservative certificate and spectral p-value.
+## Bayes factor (Step 7): refit-free BF against the reciprocal scale mixture.
+
+## ---- score (v17 Steps 2-3) --------------------------------------------------
+##
+##   S_m(q)   = (1/4){q^2 - 2(m+2) q + m(m+2)} = 2 L_2(q)              (eq:score)
+##   M        = E_0[S_m(Q) | Y]
+##            = delta^2/4 + tr(A^2)/2 - b'Ab,  delta = ||b||^2 - tr A   (eq:Mk)
+##            = (sum d^2 - sum a)^2/4 + sum a^2/2 - sum a d^2   in the eigenbasis
+##   kappa_hat = 12 M / {m(m+2)}         attenuated severity (prop:atten)
+##   rho2      = (2 p4 + p2^2) / {m(m+2)},  p_r = sum a^r            (eq:rho)
+
+#' The radial score S_m(q) (eq:score).
+#' @noRd
+sb_score <- function(q, m) 0.25 * (q^2 - 2 * (m + 2) * q + m * (m + 2))
+
+#' Posterior mean of the score at one node (eq:Mk), from the eigen-quantities.
+#' @param a eigenvalues of A = I - C.
+#' @param d U'b.
+#' @noRd
+sb_M_node <- function(a, d) {
+  (sum(d^2) - sum(a))^2 / 4 + sum(a^2) / 2 - sum(a * d^2)
+}
+
+#' Attenuated severity kappa_hat = 12 M / {m(m+2)}.
+#' @noRd
+sb_kappa <- function(M, m) 12 * M / (m * (m + 2))
+
+#' Information retention rho2 (eq:rho). Exact for a Gaussian likelihood at
+#' fixed theta; a descriptive plug-in otherwise. Negative a_j (non-log-concave
+#' approximations) are kept: they are reported separately as `min_a`.
+#' @noRd
+sb_rho2 <- function(a) {
+  m <- length(a)
+  (2 * sum(a^4) + sum(a^2)^2) / (m * (m + 2))
+}
+
+## ---- calibration (v17 Steps 4-5) --------------------------------------------
 ##
 ## Step 4, p_cert. M is a conditional expectation of S_m(Q), Q ~ chi^2_m, so
 ## M <=_cx S_m(Q) for every likelihood (cor:master). Markov on the stop-loss
@@ -84,4 +124,39 @@ sb_pspec <- function(M, a, G = NULL, R = 1e5L) {
   G <- G[seq_len(m), , drop = FALSE]
   U <- colSums(a * (G - 1)); V <- colSums(a^2 * G)
   (1 + sum(U^2 / 4 - V + sum(a^2) / 2 >= M)) / (ncol(G) + 1)
+}
+
+## ---- Bayes factor (v17 Step 7) ----------------------------------------------
+##
+## Refit-free Bayes factor against the reciprocal scale mixture (eq:recip)
+##   S = 1/gamma  w.p. gamma/(gamma+1),   S = gamma  w.p. 1/(gamma+1),
+##   E S = 1,  kappa = 3 (gamma - 1)^2 / gamma   (default kappa = 3: gamma = phi^2).
+## For X | Y ~ N(b, C), A = I - C = U diag(a) U', d = U'b (prop:Bs, eq:Bs):
+##   log B(s) = -1/2 sum log(1 + a_j(s-1)) + (s-1)/2 sum d_j^2 / (1 + a_j(s-1))
+##   BF = w- B(1/gamma) + w+ B(gamma)
+## Integrity check (Sec. "Numerical behaviour"): needs 1 + a_j(gamma - 1) > 0.
+
+#' gamma for a design severity: solve 3 (g - 1)^2 / g = kappa, g > 1.
+#' (g^2 - (2 + kappa/3) g + 1 = 0.)
+#' @noRd
+sb_gamma <- function(kappa = 3) {
+  s <- 2 + kappa / 3
+  (s + sqrt(s^2 - 4)) / 2
+}
+
+#' log B(s) (eq:Bs); NA when the Gaussian approximation's MGF diverges.
+#' @noRd
+sb_logB <- function(s, a, d) {
+  g <- 1 + a * (s - 1)
+  if (any(g <= 0)) return(NA_real_)
+  -0.5 * sum(log(g)) + 0.5 * (s - 1) * sum(d^2 / g)
+}
+
+#' Both reciprocal components and their mixture at one node.
+#' @return c(logB_minus, logB_plus, logBF); all NA if the integrity check fails.
+#' @noRd
+sb_logbf_node <- function(a, d, gamma) {
+  if (!all(a > -1 / (gamma - 1))) return(c(NA_real_, NA_real_, NA_real_))
+  lm <- sb_logB(1 / gamma, a, d); lp <- sb_logB(gamma, a, d)
+  c(lm, lp, logsumexp(c(log(gamma / (gamma + 1)) + lm, log(1 / (gamma + 1)) + lp)))
 }
