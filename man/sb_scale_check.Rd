@@ -2,7 +2,7 @@
 % Please edit documentation in R/extension.R
 \name{sb_scale_check}
 \alias{sb_scale_check}
-\title{Region-level Gaussian scale check (v17 Step 12)}
+\title{Region-level Gaussian scale check}
 \usage{
 sb_scale_check(
   parts,
@@ -35,12 +35,12 @@ list with the posterior mean and sd of log s (\code{region_scale}), the
 re-diagnosed blocks, and \code{exact} (TRUE for a Gaussian likelihood).
 }
 \description{
-Refitting a block's own scale erases the diagnostic (prop:degenerate), so the
+Refitting a block's own scale erases the diagnostic, so the
 extra Gaussian scale is attached to a predeclared region that strictly
 contains the candidate blocks. The region scale is integrated over a proper
 log-normal prior on a grid containing 1, by conjugate tilting, and the
-candidate blocks are re-diagnosed as sub-blocks of the region
-(prop:subblock). Strain that disappears is explained by a Gaussian region
+candidate blocks are re-diagnosed as sub-blocks of the region.
+Strain that disappears is explained by a Gaussian region
 scale. Exact given theta for a Gaussian likelihood; otherwise the tilt
 freezes the likelihood curvature at the null mode, and a Gaussian refit
 with the region scale is the reference.

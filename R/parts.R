@@ -23,7 +23,7 @@
 #' @param theta optional K x p matrix of design points (only used for the
 #'   edge-mass check of the extension).
 #' @param likelihood observation family. Only `"gaussian"` unlocks the
-#'   fixed-hyperparameter spectral p-value (v17 Step 5).
+#'   fixed-hyperparameter spectral p-value.
 #' @return an object of class `sb_parts`.
 #' @export
 sb_fit_parts <- function(Qprior, Qpost, mu, weights, mu0 = NULL, constr = NULL,
@@ -78,29 +78,6 @@ sb_sigma_times <- function(parts, k, B) {
   out
 }
 
-#' Sanity checks on an sb_parts object
-#'
-#' Cheap structural checks worth running on every new INLA fit before trusting
-#' any output: symmetry, that the likelihood curvature `Qpost - Qprior` has a
-#' nonnegative diagonal (log-concave likelihoods), and, for a Gaussian
-#' likelihood with identity observation matrix, that it is a constant diagonal
-#' (v17 Sec. "Implementation notes").
-#' @param parts an `sb_parts` object.
-#' @return a data frame with one row per node.
-#' @export
-sb_check_parts <- function(parts) {
-  do.call(rbind, lapply(seq_len(parts$K), function(k) {
-    D <- parts$Qpost[[k]] - parts$Qprior[[k]]
-    dg <- Matrix::diag(D)
-    off <- D; Matrix::diag(off) <- 0
-    data.frame(node = k, weight = parts$w[k],
-               curvature_min = min(dg), curvature_max = max(dg),
-               curvature_offdiag = max(abs(off)),
-               constraint_resid = if (is.null(parts$constr)) NA_real_ else
-                 max(abs(parts$constr %*% (parts$mu[[k]] - parts$mu0[[k]]))))
-  }))
-}
-
 ## ---- helpers (no statistical content) ----------------------------------------
 
 `%||%` <- function(a, b) if (is.null(a)) b else a
@@ -115,8 +92,7 @@ logsumexp <- function(x) {
 }
 
 #' Symmetric inverse square root of a small SPD matrix.
-#' Fails loudly if the matrix is (numerically) singular: that is the
-#' admissibility condition Q_VV > 0 of v17 Step 1.
+#' Fails if the matrix is (numerically) singular: the block is not admissible.
 #' @noRd
 sym_isqrt <- function(A, tol = 1e-10) {
   A <- (A + t(A)) / 2
@@ -125,7 +101,7 @@ sym_isqrt <- function(A, tol = 1e-10) {
   if (min(d) <= tol * max(d))
     stop("restricted prior precision is singular (min/max eigenvalue ",
          format(min(d) / max(d), digits = 3), "): the block is not admissible ",
-         "(v17 Step 1). For an intrinsic model use pivot = 'conditional'.",
+         "For an intrinsic model use pivot = 'conditional'.",
          call. = FALSE)
   ev$vectors %*% (t(ev$vectors) / sqrt(d))
 }

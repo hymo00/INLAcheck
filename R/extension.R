@@ -1,23 +1,23 @@
-## extension.R -- v17 Steps 11-13: the conditional-scale lift, the
-## region-level Gaussian scale check, and the reciprocal-mixture handoff, all
-## as post-processing of the null fit.
+## extension.R -- the conditional-scale lift, the region-level Gaussian
+## scale check, and the reciprocal-mixture handoff, all as post-processing
+## of the null fit.
 ##
-## Lift (prop:lift, cor:conditional-lift). Scaling a block's conditional
-## innovation by s gives a Gaussian prior with precision
-##   Q(s) = Q + (1/s - 1) F F',   F = Q_{.V} T'   (rank d; prior covariance changes
-## only on V x V). For several NON-ADJACENT blocks the lifts add.
+## Lift. Scaling a block's conditional innovation by s gives a Gaussian prior
+## with precision
+##   Q(s) = Q + (1/s - 1) F F',   F = Q_{.V} T'   (rank d; prior covariance
+## changes only on V x V). For several NON-ADJACENT blocks the lifts add.
 ## The extension always uses the conditional map T: with no constraints it is
 ## the marginal one; with constraints it is the only one that leaves the
-## exterior law unchanged (v17 Step 11, "Important distinction").
+## exterior law unchanged.
 ##
-## Tilt (prop:tilt). With W = Sigma F, C = F'W, b = F'(mu - mu0), and
+## Tilt. With W = Sigma F, C = F'W, b = F'(mu - mu0), and
 ## Lambda = diag(1/s_l - 1):
 ##   Xi      = (I + Lambda C)^{-1} Lambda
 ##   mu_s    = mu - W Xi b,          Sigma_s = Sigma - W Xi W'
 ##   log B(s) = -sum (d_l/2) log s_l - 1/2 log det(I + C^{1/2} Lambda C^{1/2})
 ##              - 1/2 b' Xi b
-## Integration (eq:extmarg): w_{k,c} proportional to omega_k f(c) B_k(c) over
-## nodes k and scale configurations c (one atom per block).
+## Integration: w_{k,c} proportional to omega_k f(c) B_k(c) over nodes k and
+## scale configurations c (one atom per block).
 
 ## ---- building blocks -------------------------------------------------------
 
@@ -50,7 +50,7 @@ sb_tilt <- function(st, s) {
        logB = -sum(st$ms / 2 * log(s)) - 0.5 * sum(log(ev)) -
          0.5 * as.numeric(crossprod(st$b, Xi %*% st$b)))
 }
-#' Sub-block statistics under one tilted configuration (prop:subblock).
+#' Sub-block statistics under one tilted configuration.
 #' The sub-block pivot is rebuilt under the tilted precision Q(s):
 #'   `Q(s)[, U]`    = `Q[, U]` + F Lambda F_U'
 #'   `Q(s)_UU`      = `Q_UU`  + F_U Lambda F_U'
@@ -121,7 +121,7 @@ sb_mixture <- function(parts, blocks, atoms, f, gamma, subblocks = NULL, report_
     for (ci in seq_len(nc)) {
       s <- atoms[cfg[ci, ]]
       tl <- sb_tilt(st, s)
-      if (!tl$ok)    # 1 + (s - 1) a_j <= 0 for some atom: v17 Step 13, algorithm step 2
+      if (!tl$ok)    # 1 + (s - 1) a_j <= 0 for some atom: integrity check
         return(list(available = FALSE, blocks = blocks,
                     message = "extension unavailable: a tilted posterior is not positive definite (integrity check)"))
       logw[k, ci] <- log(parts$w[k]) + logf[ci] + tl$logB
@@ -141,7 +141,7 @@ sb_mixture <- function(parts, blocks, atoms, f, gamma, subblocks = NULL, report_
     }
   }
 
-  wt <- exp(logw - logsumexp(logw))                     # K x nc weights w_{kr} (eq:extmarg)
+  wt <- exp(logw - logsumexp(logw))                     # K x nc weights w_{kr}
   wc <- colSums(wt)
   scale_post <- t(vapply(seq_len(L), function(l)
     vapply(seq_len(J), function(r) sum(wc[cfg[, l] == r]), 1), numeric(J)))
@@ -173,7 +173,7 @@ sb_mixture <- function(parts, blocks, atoms, f, gamma, subblocks = NULL, report_
 }
 
 #' Weight on the outermost design points before and after reweighting: the
-#' design was placed for the null posterior (v17 Sec. ext-prior).
+#' design was placed for the null posterior.
 #' @noRd
 sb_edge_mass <- function(parts, hyper_post) {
   if (is.null(parts$theta) || parts$K < 2) return(NULL)
@@ -186,11 +186,11 @@ sb_edge_mass <- function(parts, hyper_post) {
 
 ## ---- Step 13: the handoff ---------------------------------------------------
 
-#' Reciprocal-mixture extension of candidate blocks (v17 Step 13)
+#' Reciprocal-mixture extension of candidate blocks
 #'
 #' Post-processing of the null fit: no refit. Each block gets one shared scale
 #' with prior \eqn{F_{ext} = (1-\pi_1)\delta_1 + \pi_1\{w_-\delta_{1/\gamma} +
-#' w_+\delta_\gamma\}} (eq:Fext). Adjacent or overlapping blocks are merged
+#' w_+\delta_\gamma\}}. Adjacent or overlapping blocks are merged
 #' first and receive one shared scale.
 #'
 #' @param parts an `sb_parts` object.
@@ -200,14 +200,14 @@ sb_edge_mass <- function(parts, hyper_post) {
 #'   (default 3, gamma = phi^2).
 #' @param pi1 predeclared prior probability of the non-Gaussian component.
 #' @param subblocks optional list of predeclared sub-blocks, each inside one
-#'   block, tested under the extended model (prop:subblock).
-#' @param report_idx latent indices whose extended marginals (eq:extmarg) are
+#'   block, tested under the extended model.
+#' @param report_idx latent indices whose extended marginals are
 #'   returned next to the null ones.
 #' @param max_blocks maximum number of (merged) blocks; 3^L configurations are
 #'   enumerated.
 #' @param R_spec Monte Carlo draws for sub-block `pbar_spec` (Gaussian likelihood).
 #' @param seed seed for that Monte Carlo.
-#' @return an object of class `sb_extension` with `P_H1` (eq:PH1), the scale
+#' @return an object of class `sb_extension` with `P_H1`, the scale
 #'   weights `alpha`, `scale_posterior`, `logB` (refit-free log B per scale
 #'   configuration), `refit_config` (the largest-weight configuration, where
 #'   the verification refit of [sb_delta_s()] is run), `edge_mass`, and
@@ -256,14 +256,14 @@ print.sb_extension <- function(x, ...) {
 
 ## ---- Step 12: region-level Gaussian scale check ---------------------------
 
-#' Region-level Gaussian scale check (v17 Step 12)
+#' Region-level Gaussian scale check
 #'
-#' Refitting a block's own scale erases the diagnostic (prop:degenerate), so the
+#' Refitting a block's own scale erases the diagnostic, so the
 #' extra Gaussian scale is attached to a predeclared region that strictly
 #' contains the candidate blocks. The region scale is integrated over a proper
 #' log-normal prior on a grid containing 1, by conjugate tilting, and the
-#' candidate blocks are re-diagnosed as sub-blocks of the region
-#' (prop:subblock). Strain that disappears is explained by a Gaussian region
+#' candidate blocks are re-diagnosed as sub-blocks of the region.
+#' Strain that disappears is explained by a Gaussian region
 #' scale. Exact given theta for a Gaussian likelihood; otherwise the tilt
 #' freezes the likelihood curvature at the null mode, and a Gaussian refit
 #' with the region scale is the reference.
@@ -285,7 +285,7 @@ sb_scale_check <- function(parts, region, blocks, half_width = log(4), J = 9L,
   for (V in blocks) {
     if (!all(V %in% region)) stop("every candidate block must lie inside the region", call. = FALSE)
     if (!length(setdiff(region, V)))
-      stop("a block equal to its region cannot be scale-checked (prop:degenerate); ",
+      stop("a block equal to its region cannot be scale-checked; ",
            "use the extension's scale posterior and sub-block tests", call. = FALSE)
   }
   if (J %% 2 == 0) J <- J + 1L
@@ -320,7 +320,7 @@ sb_generic3 <- function(R, V, constr = NULL) {
   list(C1 = Matrix::drop0(R - Gt, tol = 1e-12), C2 = Matrix::drop0(Gt, tol = 1e-12))
 }
 
-#' Verification discrepancy Delta_s = log B_refit(s) - log B_tilt(s) (eq:Delta)
+#' Verification discrepancy Delta_s = log B_refit(s) - log B_tilt(s)
 #'
 #' @param logml_s,logml_0 log marginal likelihoods of the refit at scale s
 #'   (its normalising constant must include \eqn{-(d/2)\log s}) and of the null fit.

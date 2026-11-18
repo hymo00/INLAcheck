@@ -2,7 +2,7 @@
 % Please edit documentation in R/extension.R
 \name{sb_extend}
 \alias{sb_extend}
-\title{Reciprocal-mixture extension of candidate blocks (v17 Step 13)}
+\title{Reciprocal-mixture extension of candidate blocks}
 \usage{
 sb_extend(
   parts,
@@ -28,9 +28,9 @@ Gaussian scale check).}
 \item{pi1}{predeclared prior probability of the non-Gaussian component.}
 
 \item{subblocks}{optional list of predeclared sub-blocks, each inside one
-block, tested under the extended model (prop:subblock).}
+block, tested under the extended model.}
 
-\item{report_idx}{latent indices whose extended marginals (eq:extmarg) are
+\item{report_idx}{latent indices whose extended marginals are
 returned next to the null ones.}
 
 \item{max_blocks}{maximum number of (merged) blocks; 3^L configurations are
@@ -41,7 +41,7 @@ enumerated.}
 \item{seed}{seed for that Monte Carlo.}
 }
 \value{
-an object of class \code{sb_extension} with \code{P_H1} (eq:PH1), the scale
+an object of class \code{sb_extension} with \code{P_H1}, the scale
 weights \code{alpha}, \code{scale_posterior}, \code{logB} (refit-free log B per scale
 configuration), \code{refit_config} (the largest-weight configuration, where
 the verification refit of \code{\link[=sb_delta_s]{sb_delta_s()}} is run), \code{edge_mass}, and
@@ -50,6 +50,6 @@ optionally \code{marginals} and \code{subblocks}.
 \description{
 Post-processing of the null fit: no refit. Each block gets one shared scale
 with prior \eqn{F_{ext} = (1-\pi_1)\delta_1 + \pi_1\{w_-\delta_{1/\gamma} +
-w_+\delta_\gamma\}} (eq:Fext). Adjacent or overlapping blocks are merged
+w_+\delta_\gamma\}}. Adjacent or overlapping blocks are merged
 first and receive one shared scale.
 }

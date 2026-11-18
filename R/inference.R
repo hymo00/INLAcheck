@@ -1,23 +1,23 @@
-## inference.R -- v17 Steps 2-7: score, calibration, and Bayes factor.
+## inference.R -- score, calibration, and Bayes factor.
 ##
-## Score (Steps 2-3): the radial score and its posterior summaries.
-## Calibration (Steps 4-5): conservative certificate and spectral p-value.
-## Bayes factor (Step 7): refit-free BF against the reciprocal scale mixture.
+## Score: the radial score and its posterior summaries.
+## Calibration: conservative certificate and spectral p-value.
+## Bayes factor: refit-free BF against the reciprocal scale mixture.
 
-## ---- score (v17 Steps 2-3) --------------------------------------------------
+## ---- score ------------------------------------------------------------------
 ##
-##   S_m(q)   = (1/4){q^2 - 2(m+2) q + m(m+2)} = 2 L_2(q)              (eq:score)
+##   S_m(q)   = (1/4){q^2 - 2(m+2) q + m(m+2)} = 2 L_2(q)
 ##   M        = E_0[S_m(Q) | Y]
-##            = delta^2/4 + tr(A^2)/2 - b'Ab,  delta = ||b||^2 - tr A   (eq:Mk)
+##            = delta^2/4 + tr(A^2)/2 - b'Ab,  delta = ||b||^2 - tr A
 ##            = (sum d^2 - sum a)^2/4 + sum a^2/2 - sum a d^2   in the eigenbasis
-##   kappa_hat = 12 M / {m(m+2)}         attenuated severity (prop:atten)
-##   rho2      = (2 p4 + p2^2) / {m(m+2)},  p_r = sum a^r            (eq:rho)
+##   kappa_hat = 12 M / {m(m+2)}         attenuated severity
+##   rho2      = (2 p4 + p2^2) / {m(m+2)},  p_r = sum a^r
 
-#' The radial score S_m(q) (eq:score).
+#' The radial score S_m(q).
 #' @noRd
 sb_score <- function(q, m) 0.25 * (q^2 - 2 * (m + 2) * q + m * (m + 2))
 
-#' Posterior mean of the score at one node (eq:Mk), from the eigen-quantities.
+#' Posterior mean of the score at one node, from the eigen-quantities.
 #' @param a eigenvalues of A = I - C.
 #' @param d U'b.
 #' @noRd
@@ -29,7 +29,7 @@ sb_M_node <- function(a, d) {
 #' @noRd
 sb_kappa <- function(M, m) 12 * M / (m * (m + 2))
 
-#' Information retention rho2 (eq:rho). Exact for a Gaussian likelihood at
+#' Information retention rho2. Exact for a Gaussian likelihood at
 #' fixed theta; a descriptive plug-in otherwise. Negative a_j (non-log-concave
 #' approximations) are kept: they are reported separately as `min_a`.
 #' @noRd
@@ -38,17 +38,17 @@ sb_rho2 <- function(a) {
   (2 * sum(a^4) + sum(a^2)^2) / (m * (m + 2))
 }
 
-## ---- calibration (v17 Steps 4-5) --------------------------------------------
+## ---- calibration ------------------------------------------------------------
 ##
-## Step 4, p_cert. M is a conditional expectation of S_m(Q), Q ~ chi^2_m, so
-## M <=_cx S_m(Q) for every likelihood (cor:master). Markov on the stop-loss
+## p_cert. M is a conditional expectation of S_m(Q), Q ~ chi^2_m, so
+## M <=_cx S_m(Q) for every likelihood. Markov on the stop-loss
 ## transform gives  P_0(M >= c) <= inf_{t<c} E(S - t)_+ / (c - t).
 ## At the optimum t*, d/dt of the bound is 0, i.e. SL(t*) = (c - t*) P(S > t*),
 ## and the bound equals P(S > t*). Everything is closed form (incomplete gamma).
 ##
-## Step 5, p_spec. For a Gaussian likelihood at fixed theta, b ~ N(0, A), so
+## p_spec. For a Gaussian likelihood at fixed theta, b ~ N(0, A), so
 ##   M =d U^2/4 - V + p2/2,  U = sum a_j (g_j - 1),  V = sum a_j^2 g_j,
-## g_j iid chi^2_1 (thm:spec, eq:speclaw). Exact only in that setting.
+## g_j iid chi^2_1. Exact only in that setting.
 
 ## ---- reference law of S_m(Q), Q ~ chi^2_m --------------------------------
 
@@ -84,11 +84,11 @@ sb_stoploss <- function(t, m) {
   max(out, 0)
 }
 
-#' Universal conservative certificate p_cert(M) (v17 Step 4)
+#' Universal conservative certificate p_cert(M)
 #'
 #' Valid for every observation likelihood at the exact-posterior level, and
 #' for the hyperparameter-integrated statistic. Conservative for weakly
-#' informed blocks (v17 Sec. "Why it is conservative").
+#' informed blocks.
 #' @param M observed posterior mean of the score.
 #' @param m pivot dimension.
 #' @return the p-value.
@@ -105,7 +105,7 @@ sb_pcert <- function(M, m) {
 
 ## ---- Gaussian-likelihood spectral law ------------------------------------
 
-#' Fixed-theta spectral p-value p_spec(M; a) (v17 Step 5)
+#' Fixed-theta spectral p-value p_spec(M; a)
 #'
 #' Exact only for a Gaussian likelihood at fixed hyperparameters. Isotropic
 #' spectra use the closed form \eqn{P(|W - K| \ge \sqrt{4M/a^2 + 2K})},
@@ -126,15 +126,15 @@ sb_pspec <- function(M, a, G = NULL, R = 1e5L) {
   (1 + sum(U^2 / 4 - V + sum(a^2) / 2 >= M)) / (ncol(G) + 1)
 }
 
-## ---- Bayes factor (v17 Step 7) ----------------------------------------------
+## ---- Bayes factor ----------------------------------------------
 ##
-## Refit-free Bayes factor against the reciprocal scale mixture (eq:recip)
+## Refit-free Bayes factor against the reciprocal scale mixture.
 ##   S = 1/gamma  w.p. gamma/(gamma+1),   S = gamma  w.p. 1/(gamma+1),
 ##   E S = 1,  kappa = 3 (gamma - 1)^2 / gamma   (default kappa = 3: gamma = phi^2).
-## For X | Y ~ N(b, C), A = I - C = U diag(a) U', d = U'b (prop:Bs, eq:Bs):
+## For X | Y ~ N(b, C), A = I - C = U diag(a) U', d = U'b:
 ##   log B(s) = -1/2 sum log(1 + a_j(s-1)) + (s-1)/2 sum d_j^2 / (1 + a_j(s-1))
 ##   BF = w- B(1/gamma) + w+ B(gamma)
-## Integrity check (Sec. "Numerical behaviour"): needs 1 + a_j(gamma - 1) > 0.
+## Integrity check: needs 1 + a_j(gamma - 1) > 0.
 
 #' gamma for a design severity: solve 3 (g - 1)^2 / g = kappa, g > 1.
 #' (g^2 - (2 + kappa/3) g + 1 = 0.)
@@ -144,7 +144,7 @@ sb_gamma <- function(kappa = 3) {
   (s + sqrt(s^2 - 4)) / 2
 }
 
-#' log B(s) (eq:Bs); NA when the Gaussian approximation's MGF diverges.
+#' log B(s); NA when the Gaussian approximation's MGF diverges.
 #' @noRd
 sb_logB <- function(s, a, d) {
   g <- 1 + a * (s - 1)

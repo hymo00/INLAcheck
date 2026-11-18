@@ -25,6 +25,6 @@ sb_validate_blocks(
 }
 \description{
 Checks index range, size, that every pivot is admissible under the chosen
-pivot (v17 Step 1), and, when the fit carries component information, that
+pivot, and, when the fit carries component information, that
 no block straddles two latent components.
 }

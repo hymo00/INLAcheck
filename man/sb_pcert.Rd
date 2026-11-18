@@ -2,7 +2,7 @@
 % Please edit documentation in R/inference.R
 \name{sb_pcert}
 \alias{sb_pcert}
-\title{Universal conservative certificate p_cert(M) (v17 Step 4)}
+\title{Universal conservative certificate p_cert(M)}
 \usage{
 sb_pcert(M, m)
 }
@@ -17,5 +17,5 @@ the p-value.
 \description{
 Valid for every observation likelihood at the exact-posterior level, and
 for the hyperparameter-integrated statistic. Conservative for weakly
-informed blocks (v17 Sec. "Why it is conservative").
+informed blocks.
 }

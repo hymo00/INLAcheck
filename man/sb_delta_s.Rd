@@ -2,7 +2,7 @@
 % Please edit documentation in R/extension.R
 \name{sb_delta_s}
 \alias{sb_delta_s}
-\title{Verification discrepancy Delta_s = log B_refit(s) - log B_tilt(s) (eq:Delta)}
+\title{Verification discrepancy Delta_s = log B_refit(s) - log B_tilt(s)}
 \usage{
 sb_delta_s(logml_s, logml_0, logB_tilt, tol = 0.1)
 }
@@ -16,5 +16,5 @@ sb_delta_s(logml_s, logml_0, logB_tilt, tol = 0.1)
 \item{tol}{predeclared tolerance.}
 }
 \description{
-Verification discrepancy Delta_s = log B_refit(s) - log B_tilt(s) (eq:Delta)
+Verification discrepancy Delta_s = log B_refit(s) - log B_tilt(s)
 }

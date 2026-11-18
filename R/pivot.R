@@ -1,14 +1,14 @@
-## pivot.R -- v17 Step 1: from a block V to the posterior of its whitened pivot.
+## pivot.R -- from a block V to the posterior of its whitened pivot.
 ##
 ## Everything in the package is a function of the block's pivot X = T (Q(x - mu0))_V.
-##   * marginal pivot   (eq:whiten):            T = Q_VV^{-1/2},          dim m = |V|
-##   * conditional pivot (eq:conditional-pivot): T = J^{-1/2} B',  J = B'Q_VV B,
+##   * marginal pivot:    T = Q_VV^{-1/2},          dim m = |V|
+##   * conditional pivot: T = J^{-1/2} B',  J = B'Q_VV B,
 ##       B an orthonormal basis of ker(constr[, V]'),           dim d = |V| - rank
 ## Without constraints B = I and the two coincide. With constraints only the
-## conditional pivot is independent of the exterior (thm:conditional-pivot).
+## conditional pivot is independent of the exterior.
 ##
 ## Write F = Q_{.V} T' (n x d), so X = F'(x - mu0). Under the Gaussian
-## approximation N(mu, Sigma) at node k (eq:bC):
+## approximation N(mu, Sigma) at node k:
 ##   b = F'(mu - mu0)        posterior mean of X
 ##   W = Sigma F             n x d: posterior Cov(x, X)   (d sparse solves)
 ##   C = F' W                posterior covariance of X
@@ -22,8 +22,8 @@ sb_resolve_pivot <- function(parts, pivot = c("auto", "marginal", "conditional")
   pivot <- match.arg(pivot)
   if (pivot == "auto") pivot <- if (is.null(parts$constr)) "marginal" else "conditional"
   if (pivot == "marginal" && !is.null(parts$constr)) {
-    ## The marginal pivot is N(0, I) only for identifying constraints (Q A' = 0),
-    ## Lemma lem:pivot. Additional constraints break it.
+    ## The marginal pivot is N(0, I) only for identifying constraints (Q A' = 0).
+    ## Additional constraints break it.
     for (k in seq_len(parts$K)) {
       R <- parts$Qprior[[k]] %*% t(parts$constr)
       if (max(abs(R)) > 1e-8 * max(1, abs(parts$Qprior[[k]]@x)) * max(1, abs(parts$constr)))
@@ -53,7 +53,7 @@ sb_pivot_map <- function(QVV, V, constr = NULL, pivot = "conditional") {
   list(T = sym_isqrt(J) %*% t(B), d = ncol(B))
 }
 
-#' Posterior of the block pivot at one node (eq:bC)
+#' Posterior of the block pivot at one node
 #'
 #' @param parts an `sb_parts` object.
 #' @param V integer latent indices of the block.

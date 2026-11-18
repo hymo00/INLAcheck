@@ -8,7 +8,9 @@ strain_test(
   parts,
   blocks,
   kappa_design = 3,
+  pi1 = 0.5,
   pivot = c("auto", "marginal", "conditional"),
+  rho2_min = 0.1,
   R_spec = 100000L,
   seed = 1L
 )
@@ -22,8 +24,14 @@ allowed).}
 \item{kappa_design}{predeclared severity of the reciprocal alternative
 (default 3, so gamma = phi^2). Must not be tuned after seeing the data.}
 
+\item{pi1}{predeclared prior probability of the non-Gaussian component
+(default 0.5).}
+
 \item{pivot}{\code{"auto"} (conditional when constraints exist, marginal
 otherwise), \code{"marginal"} or \code{"conditional"}.}
+
+\item{rho2_min}{minimum informativeness (rho2 at the modal node) for the
+spectral p-value. Blocks below this threshold get \code{p_spec = NA}.}
 
 \item{R_spec}{Monte Carlo draws for non-isotropic spectra (Gaussian
 likelihood only).}
@@ -34,9 +42,11 @@ restored). \code{NULL} uses the current stream.}
 \value{
 an object of class \code{strain_test} whose \code{table} has one row per block:
 \code{m} (pivot dimension), \code{size} (|V|), \code{boundary} (|Markov blanket|), \code{M},
-\code{kappa_hat}, \code{rho2}, \code{min_a}, \code{p_cert}, \code{logBF}, \code{bf_ok}, \code{logB_minus},
-\code{logB_plus}, \code{D} (conflict statistic at the modal node) and, for a
-Gaussian likelihood, \code{pbar_spec}.
+\code{kappa_hat}, \code{rho2}, \code{rho2_mode}, \code{min_a}, \code{p_cert}, \code{P_H1} (posterior
+probability of H1), \code{D} (conflict statistic at the modal node) and, for a
+Gaussian likelihood, \code{p_spec} (at the modal node, \code{NA} when
+\code{rho2_mode < rho2_min}). Internal columns \code{logBF}, \code{bf_ok}, \code{logB_minus},
+\code{logB_plus} are retained for the extension.
 }
 \description{
 Refit-free diagnostics for every predeclared block

@@ -12,6 +12,5 @@ sb_subblocks(V, J = 2L)
 \item{J}{number of pieces.}
 }
 \description{
-Used by the sub-block tests of the extension and the region scale check
-(prop:subblock).
+Used by the sub-block tests of the extension and the region scale check.
 }

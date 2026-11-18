@@ -2,7 +2,7 @@
 % Please edit documentation in R/inference.R
 \name{sb_pspec}
 \alias{sb_pspec}
-\title{Fixed-theta spectral p-value p_spec(M; a) (v17 Step 5)}
+\title{Fixed-theta spectral p-value p_spec(M; a)}
 \usage{
 sb_pspec(M, a, G = NULL, R = 100000L)
 }

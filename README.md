@@ -30,7 +30,6 @@ INLA is optional; only `sb_from_inla()` needs it.
 ```r
 library(LGMdiag)
 parts  <- sb_from_inla(fit)                      # fit with control.compute = list(config = TRUE)
-sb_check_parts(parts)                            # always look at this for a new kind of model
 blocks <- sb_blocks_windows(idx, width = 4)      # PREDECLARED
 res    <- strain_test(parts, blocks); res          # Steps 1-9
 cl     <- sb_classify(res, B = 1)                # Step 10
@@ -63,8 +62,7 @@ See `NEWS.md` for the version history.
 ## Still open
 
 - **A live-INLA regression test.** Fit a Gaussian-likelihood RW1 and an AR1 in
-  R-INLA, run `sb_check_parts()` (the curvature should be the constant noise
-  precision), and compare `(b, C)` with a dense computation from the same `Q`.
+  R-INLA and compare `(b, C)` with a dense computation from the same `Q`.
 - **The component-level scale check (Step 12, item 1)**, which asks whether
   the hyperprior dominates. It is not automated.
 - v17 checks A (MCMC), B (extension posterior), C (cost of invariance) and

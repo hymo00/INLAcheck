@@ -7,15 +7,13 @@
 \title{LGMdiag: diagnostics for latent Gaussian models}
 \description{
 Version 1 provides one diagnostic, the refit-free check of latent
-Gaussianity in \code{\link[=strain_test]{strain_test()}}. It follows the v17 construction document. Reading order:
+Gaussianity in \code{\link[=strain_test]{strain_test()}}. Reading order:
 \enumerate{
-\item \code{parts.R}       the fit object: prior/posterior precisions, means, weights
-\item \code{pivot.R}       Step 1: block -> whitened pivot -> posterior (b, C) -> (a, d)
-\item \code{score.R}       Steps 2-3: M, kappa_hat, rho2 from (a, d)
-\item \code{calibration.R} Steps 4-5: p_cert (any likelihood), p_spec (Gaussian only)
-\item \code{bayesfactor.R} Step 7: log B(s) and the reciprocal-mixture BF from (a, d)
-\item \code{diagnose.R}    Steps 8-10: loop over nodes and blocks; classification
-\item \code{extension.R}   Steps 11-13: lift, tilt, region scale check, handoff
+\item \code{parts.R}       the fit object: prior/posterior precisions, means, weights, helpers
+\item \code{pivot.R}       block -> whitened pivot -> posterior (b, C) -> (a, d)
+\item \code{inference.R}   M, kappa_hat, rho2, p_cert, p_spec, log B(s), BF from (a, d)
+\item \code{diagnose.R}    loop over nodes and blocks; classification
+\item \code{extension.R}   lift, tilt, region scale check, handoff
 \item \code{blocks.R}, \code{inla.R} block families and the INLA glue
 }
 }

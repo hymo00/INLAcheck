@@ -1,4 +1,4 @@
-## blocks.R -- predeclared block families (v17 Sec. "Predeclaration").
+## blocks.R -- predeclared block families.
 ## Blocks are fixed from model geometry before the data are seen; blocks
 ## chosen after looking at the data carry no calibration.
 
@@ -53,8 +53,7 @@ sb_blocks_from_graph <- function(Q, target_size = 5L, idx = seq_len(nrow(Q))) {
 
 #' Split a block into J contiguous predeclared sub-blocks
 #'
-#' Used by the sub-block tests of the extension and the region scale check
-#' (prop:subblock).
+#' Used by the sub-block tests of the extension and the region scale check.
 #' @param V a block.
 #' @param J number of pieces.
 #' @export
@@ -66,7 +65,7 @@ sb_subblocks <- function(V, J = 2L) {
 #' Validate a block family
 #'
 #' Checks index range, size, that every pivot is admissible under the chosen
-#' pivot (v17 Step 1), and, when the fit carries component information, that
+#' pivot, and, when the fit carries component information, that
 #' no block straddles two latent components.
 #' @param blocks list of blocks.
 #' @param parts an `sb_parts` object.
@@ -100,7 +99,7 @@ sb_validate_blocks <- function(blocks, parts, pivot = c("auto", "marginal", "con
 
 #' Merge blocks that overlap or are adjacent (Q_{V1 V2} != 0) into their
 #' unions. Required by the extension: the product of tilts is only a proper
-#' Gaussian for non-adjacent blocks (prop:multi).
+#' Gaussian for non-adjacent blocks.
 #' @noRd
 sb_merge_adjacent <- function(blocks, Q) {
   L <- length(blocks); if (L <= 1) return(blocks)

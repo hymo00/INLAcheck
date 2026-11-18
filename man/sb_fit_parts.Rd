@@ -34,7 +34,7 @@ of the Gaussian approximation (must be positive definite).}
 edge-mass check of the extension).}
 
 \item{likelihood}{observation family. Only \code{"gaussian"} unlocks the
-fixed-hyperparameter spectral p-value (v17 Step 5).}
+fixed-hyperparameter spectral p-value.}
 }
 \value{
 an object of class \code{sb_parts}.

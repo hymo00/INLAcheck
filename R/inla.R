@@ -11,7 +11,7 @@
 ##     it (A mu = 0, or Q A' = 0 for identifying constraints), otherwise stop;
 ##   * the Gaussian-approximation mean is used, not the skewness-corrected one,
 ##     because every identity pairs that mean with the precision Q.
-## Run sb_check_parts() on the result of every new kind of fit.
+
 
 #' Build an sb_parts object from a fitted INLA model
 #'
@@ -68,42 +68,35 @@ sb_inla_sym <- function(Q) {
   Matrix::forceSymmetric(S)
 }
 
-#' Constraint matrix from INLA's configs, with its layout verified.
-#' Candidate layouts: column-major and row-major filling of the stored vector.
-#' A layout is accepted if the fit confirms it: the posterior mean satisfies
-#' it, or (identifying constraints) Q A' = 0 at every node. If only the latter
-#' holds, the means are kriging-corrected onto the constraint.
+#' Constraint matrix from INLA's configs.
+#' Verifies A mu = 0 at every node. For identifying constraints where the
+#' posterior mean drifts off the constraint (Q A' = 0), kriging-corrects mu.
 #' @noRd
 sb_inla_constr <- function(cc, n, mu, Qprior, Qpost) {
   if (is.null(cc) || is.null(cc$A) || !isTRUE(cc$nc > 0)) return(list(A = NULL, mu = mu, notes = NULL))
-  nc <- cc$nc; Av <- as.numeric(cc$A)
-  if (length(Av) != nc * n)
-    stop("the constraint matrix does not match the index space of configs$Q (", length(Av),
-         " entries for ", nc, " x ", n, "); supply constr through sb_fit_parts()", call. = FALSE)
+  A <- as.matrix(cc$A)
+  if (ncol(A) != n || nrow(A) != cc$nc)
+    stop("constraint matrix dimensions (", nrow(A), " x ", ncol(A),
+         ") do not match nc = ", cc$nc, " and n = ", n,
+         "; supply constr through sb_fit_parts()", call. = FALSE)
   if (!is.null(cc$e) && any(abs(cc$e) > 1e-12))
     stop("nonzero constraint right-hand side: supply a feasible prior mean through ",
          "sb_fit_parts(mu0 = ...)", call. = FALSE)
-  cand <- list(column = matrix(Av, nc, n), row = matrix(Av, nc, n, byrow = TRUE))
-  tol <- function(A, v) 1e-6 * max(1, abs(A)) * max(1, abs(v))
-  feasible <- vapply(cand, function(A) all(vapply(mu, function(m) max(abs(A %*% m)) <= tol(A, m), TRUE)), TRUE)
-  ident <- vapply(cand, function(A) all(vapply(Qprior, function(Q) {
-    R <- as.matrix(Q %*% t(A)); max(abs(R)) <= 1e-8 * max(1, abs(Q@x)) * max(1, abs(A)) }, TRUE)), TRUE)
-  if (any(feasible)) {
-    return(list(A = cand[[which(feasible)[1]]], mu = mu,
-                notes = sprintf("constraint layout '%s' verified by the posterior mean", names(cand)[which(feasible)[1]])))
-  }
-  if (any(ident)) {
-    A <- cand[[which(ident)[1]]]
-    mu <- Map(function(m, P) {                     # E[x | A x = 0] under N(m, P^{-1})
+  tol <- function(v) 1e-6 * max(1, abs(A)) * max(1, abs(v))
+  feasible <- all(vapply(mu, function(m) max(abs(A %*% m)) <= tol(m), TRUE))
+  if (feasible) return(list(A = A, mu = mu, notes = NULL))
+  ident <- all(vapply(Qprior, function(Q) {
+    R <- as.matrix(Q %*% t(A)); max(abs(R)) <= 1e-8 * max(1, abs(Q@x)) * max(1, abs(A))
+  }, TRUE))
+  if (ident) {
+    mu <- Map(function(m, P) {
       SAt <- as.matrix(Matrix::solve(P, t(A)))
       as.numeric(m - SAt %*% solve(A %*% SAt, A %*% m))
     }, mu, Qpost)
-    return(list(A = A, mu = mu,
-                notes = sprintf("constraint layout '%s' verified by Q A' = 0; means kriging-corrected",
-                                names(cand)[which(ident)[1]])))
+    return(list(A = A, mu = mu, notes = "means kriging-corrected onto constraint"))
   }
-  stop("could not verify the layout of the constraint matrix stored by INLA; ",
-       "supply constr through sb_fit_parts()", call. = FALSE)
+  stop("posterior means do not satisfy the constraint; supply constr through sb_fit_parts()",
+       call. = FALSE)
 }
 
 #' Map INLA's `contents` onto the index space of configs$Q (predictor removed

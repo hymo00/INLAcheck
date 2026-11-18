@@ -2,34 +2,27 @@
 % Please edit documentation in R/diagnose.R
 \name{sb_classify}
 \alias{sb_classify}
-\title{Classify blocks: certified / flagged / evidence-prioritised (v17 Step 10)}
+\title{Classify blocks: certified, flagged by evidence, flagged by spectrum}
 \usage{
-sb_classify(obj, B = 1, flag_rule = c("raw", "double"), bf_threshold = NULL)
+sb_classify(obj, alpha = 0.05, evidence_threshold = 0.75)
 }
 \arguments{
 \item{obj}{a \code{strain_test} object.}
 
-\item{B}{target expected number of false certifications (\code{rho_loc = B / N}).}
+\item{alpha}{significance threshold for \code{p_cert} and \code{p_spec}.}
 
-\item{flag_rule}{\code{"raw"} or \code{"double"}.}
-
-\item{bf_threshold}{optional predeclared threshold on the BF scale (not log).}
+\item{evidence_threshold}{threshold on \code{P_H1} for evidence-based flagging.}
 }
 \value{
-a list with \code{rho_loc}, \code{certified}, \code{flagged}, \code{evidence_ranked},
-\code{candidates} and the descriptive aggregate strain \code{T}.
+a list with \code{alpha}, \code{evidence_threshold}, \code{certified},
+\code{flagged_evidence}, \code{flagged_spectral}, \code{candidates} (the union) and the
+descriptive aggregate strain \code{T}.
 }
 \description{
-Three categories that must not be merged in reports:
+Three categories:
 \itemize{
-\item \strong{certified} (any likelihood): \code{p_cert <= rho_loc}; the expected number
-of false certifications under the null is at most \code{B}.
-\item \strong{flagged} (Gaussian likelihood, exploratory): \code{pbar_spec <= rho_loc}.
-The raw average carries no general level guarantee; with
-\code{flag_rule = "double"} the rule is \verb{min(1, 2 pbar_spec) <= rho_loc}, valid
-under the joint prior-predictive null with exact integration
-(prop:integrated-spec-scope).
-\item \strong{evidence-prioritised} (any likelihood): blocks ordered by BF, optionally
-cut at a predeclared \code{bf_threshold}. A modelling priority, not error control.
+\item \strong{certified} (any likelihood): \code{p_cert <= alpha}.
+\item \strong{flagged_evidence} (any likelihood): \code{P_H1 >= evidence_threshold}.
+\item \strong{flagged_spectral} (Gaussian likelihood only): \code{p_spec <= alpha}.
 }
 }
