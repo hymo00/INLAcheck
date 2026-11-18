@@ -5,3 +5,5 @@
 *.Rcheck/
 *.tar.gz
 tests/testthat/_snaps/
+*.tex
+*.pdf
