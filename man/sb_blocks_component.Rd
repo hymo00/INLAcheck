@@ -2,17 +2,23 @@
 % Please edit documentation in R/blocks.R
 \name{sb_blocks_component}
 \alias{sb_blocks_component}
-\title{Graph blocks inside one model component}
+\title{Automatic blocks inside one model component}
 \usage{
-sb_blocks_component(parts, tag, target_size = 4L)
+sb_blocks_component(parts, tag, d_target = 3L, theta0 = NULL, seed = 1L)
 }
 \arguments{
-\item{parts}{an \code{sb_parts} object built by \code{\link[=sb_from_inla]{sb_from_inla()}}.}
+\item{parts}{an \code{sb_parts} object.}
 
-\item{tag}{component name as in the INLA formula.}
+\item{tag}{component name (e.g. \code{"spatial"}).}
 
-\item{target_size}{block size to aim for.}
+\item{d_target}{minimum number of free directions (default 3).}
+
+\item{theta0}{hyperparameter value at which to evaluate the prior precision.
+\code{NULL} (default) uses the stored configs; this is safe for scale-only
+models where the correlation structure does not depend on theta.}
+
+\item{seed}{RNG seed for the iid shortcut (default 1).}
 }
 \description{
-Graph blocks inside one model component
+Calls \code{\link[=sb_blocks_lgocv]{sb_blocks_lgocv()}} to build correlation-based blocks.
 }

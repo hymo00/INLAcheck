@@ -50,6 +50,23 @@ sb_from_inla <- function(fit, weights = NULL, mean = c("mean", "improved.mean"))
                         likelihood = if (length(fam) == 1) fam else "mixed")
   parts$contents <- sb_align_contents(cfg$contents, n)
   parts$inla_notes <- cs$notes
+
+  ## Sanity check: every observed component must have at least one node with D != 0.
+  if (!is.null(parts$contents)) {
+    ct <- parts$contents
+    for (j in seq_along(ct$tag)) {
+      if (ct$tag[j] %in% c("Predictor", "APredictor")) next
+      comp_idx <- seq.int(ct$start[j], length.out = ct$length[j])
+      has_obs <- vapply(seq_len(parts$K), function(k) {
+        any(Matrix::diag(parts$D[[k]])[comp_idx] != 0)
+      }, TRUE)
+      if (!any(has_obs))
+        message("sb_from_inla: component '", ct$tag[j],
+                "' has D[i,i] = 0 on all nodes at every config; ",
+                "it may not receive observations (check the predictor)")
+    }
+  }
+
   parts
 }
 
@@ -97,6 +114,50 @@ sb_inla_constr <- function(cc, n, mu, Qprior, Qpost) {
   }
   stop("posterior means do not satisfy the constraint; supply constr through sb_fit_parts()",
        call. = FALSE)
+}
+
+#' Prior precision at a data-independent theta0
+#'
+#' Reruns INLA with the response set to `NA` and the hyperparameters fixed at
+#' `theta0`, then extracts the prior precision aligned to the same latent index
+#' space as [sb_from_inla()].
+#'
+#' @param fit an `INLA::inla()` fit (the original, with data).
+#' @param theta0 numeric vector of hyperparameters. `NULL` (default) uses INLA's
+#'   default initial values (these do not depend on y).
+#' @return a symmetric sparse prior precision matrix with attribute `theta0`.
+#' @export
+sb_Qprior_at_theta0 <- function(fit, theta0 = NULL) {
+  if (!requireNamespace("INLA", quietly = TRUE))
+    stop("INLA is required for sb_Qprior_at_theta0", call. = FALSE)
+  args <- fit$.args
+  fml <- args$formula
+  environment(fml) <- environment()
+  y_na <- rep(NA, NROW(args$data[[as.character(fml[[2]])]]))
+  args$data[[as.character(fml[[2]])]] <- y_na
+  ctrl_mode <- list(fixed = TRUE)
+  if (!is.null(theta0)) ctrl_mode$theta <- theta0
+  fit0 <- tryCatch(
+    INLA::inla(fml, family = args$family, data = args$data,
+               control.compute = list(config = TRUE),
+               control.mode = ctrl_mode),
+    error = function(e) {
+      stop("INLA refit at theta0 failed; supply theta0 explicitly: ",
+           conditionMessage(e), call. = FALSE)
+    })
+  cfg0 <- fit0$misc$configs
+  Q0 <- sb_inla_sym(cfg0$config[[1]]$Qprior)
+  n_orig <- nrow(Q0)
+  ct <- sb_align_contents(cfg0$contents, n_orig)
+  if (!is.null(ct)) {
+    keep <- !(ct$tag %in% c("Predictor", "APredictor"))
+    if (any(!keep)) {
+      all_idx <- unlist(lapply(which(keep), function(j)
+        seq.int(ct$start[j], length.out = ct$length[j])))
+      Q0 <- Q0[all_idx, all_idx, drop = FALSE]
+    }
+  }
+  structure(Q0, theta0 = if (is.null(theta0)) "default" else theta0)
 }
 
 #' Map INLA's `contents` onto the index space of configs$Q (predictor removed

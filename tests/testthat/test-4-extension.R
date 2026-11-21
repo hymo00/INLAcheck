@@ -45,31 +45,26 @@ test_that("adjacent blocks are merged before tilting", {
   expect_equal(ex$blocks, list(10:15, 25:27))
 })
 
-test_that("handoff: P(H1|Y) formula, extended marginals and sub-blocks match dense model average", {
-  e <- setup_chain(); V <- 12:17; U <- 12:14
+test_that("handoff: P(H1|Y) formula and extended marginals match dense model average", {
+  e <- setup_chain(); V <- 12:17
   cr <- sb_block_core(e$pr, V); BF <- exp(sb_logbf_node(cr$a, cr$d, sb_gamma(3))[3])
-  ex <- sb_extend(e$pr, list(V), pi1 = 0.5, report_idx = V, subblocks = list(U))
+  ex <- sb_extend(e$pr, list(V), pi1 = 0.5, report_idx = V)
   expect_lt(abs(ex$P_H1 - BF / (1 + BF)), 1e-12)
-  ## refit-free log B per atom, for Delta_s (eq:Delta)
   expect_lt(max(abs(ex$logB - vapply(ex$atoms, sb_logB, 1, a = cr$a, d = cr$d))), 1e-10)
   expect_equal(sb_delta_s(ex$logB[3], 0, ex$logB[3])$Delta, 0)
   g <- sb_gamma(3); atoms <- c(1 / g, 1, g); f <- c(0.5 * g / (g + 1), 0.5, 0.5 / (g + 1))
-  GV <- GV_dense(e$Qd, V); lw <- mu_m <- v_m <- Mu <- numeric(0); mu_m <- v_m <- list()
+  GV <- GV_dense(e$Qd, V); lw <- numeric(0); mu_m <- v_m <- list()
   for (r in 1:3) {
     Qr <- e$Qd + (1 / atoms[r] - 1) * GV; Pr <- Qr + e$tau_e * diag(e$n)
     mr <- solve(Pr, e$tau_e * e$y); Sr <- solve(Pr)
     lw[r] <- log(f[r]) + lml_dense(Qr, e$y, e$tau_e) - lml_dense(e$Qd, e$y, e$tau_e)
     mu_m[[r]] <- mr[V]; v_m[[r]] <- diag(Sr)[V]
-    HU <- sym_isqrt(Qr[U, U])                       # sub-block pivot under Q(s)
-    bU <- HU %*% (Qr %*% mr)[U]; CU <- HU %*% Qr[U, ] %*% Sr %*% Qr[, U] %*% HU
-    Mu[r] <- M_bA(as.numeric(bU), diag(3) - CU)
   }
   wr <- exp(lw - logsumexp(lw))
   mm <- Reduce(`+`, Map(`*`, wr, mu_m))
   vv <- Reduce(`+`, Map(function(w, v, m) w * (v + m^2), wr, v_m, mu_m)) - mm^2
   expect_lt(max(abs(ex$marginals$mean_ext - mm)), 1e-10)
   expect_lt(max(abs(ex$marginals$sd_ext - sqrt(vv))), 1e-10)
-  expect_lt(abs(ex$subblocks$M_ext - sum(wr * Mu)), 1e-10)
 })
 
 test_that("degeneracy: refitting a block's own scale under pi(s) ~ 1/s gives E[S_m(Q/s)] = 0", {
@@ -133,24 +128,9 @@ test_that("conditional lift: tilt exact on the constrained support, exterior law
   expect_lt(abs(ld(Qs) - ld(e$Qd) + 2 * log(s)), 1e-9)
 })
 
-test_that("constrained extension: sub-block statistics match a dense re-whitened computation", {
-  e <- setup_rw1c(); V <- 3:6; U <- 3:5
-  ex <- sb_extend(e$pr, list(V), subblocks = list(U), report_idx = V)
-  expect_equal(c(ex$subblocks$u, ex$subblocks$size), c(2L, 3L))
-  T <- sb_pivot_map(e$Q[V, V], V, e$Acon, "conditional")$T; F <- e$Qd[, V] %*% t(T)
-  g <- sb_gamma(3); atoms <- c(1 / g, 1, g); f <- c(0.5 * g / (g + 1), 0.5, 0.5 / (g + 1))
-  lw <- Mu <- numeric(3)
-  for (r in 1:3) {
-    Qr <- e$Qd + (1 / atoms[r] - 1) * F %*% t(F)
-    Pr <- e$E %*% solve(crossprod(e$E, (Qr + e$te * diag(e$n)) %*% e$E)) %*% t(e$E)
-    mr <- as.numeric(Pr %*% (e$te * e$y))
-    TU <- sb_pivot_map(Qr[U, U], U, e$Acon, "conditional")$T
-    bU <- TU %*% (Qr %*% mr)[U]; CU <- TU %*% Qr[U, ] %*% Pr %*% Qr[, U] %*% t(TU)
-    Mu[r] <- M_bA(as.numeric(bU), diag(2) - CU)
-    st <- sb_stack(e$pr, list(V), 1); lw[r] <- log(f[r]) + sb_tilt(st, atoms[r])$logB
-  }
-  wr <- exp(lw - logsumexp(lw))
-  expect_lt(abs(ex$subblocks$M_ext - sum(wr * Mu)), 1e-8)
+test_that("constrained extension: marginals match a dense computation", {
+  e <- setup_rw1c(); V <- 3:6
+  ex <- sb_extend(e$pr, list(V), report_idx = V)
   expect_lt(max(abs(ex$marginals$mean_null - e$mu[V])), 1e-8)
   expect_lt(max(abs(ex$marginals$sd_null - sqrt(diag(e$Sp)[V]))), 1e-8)
 })

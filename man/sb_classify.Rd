@@ -2,27 +2,20 @@
 % Please edit documentation in R/diagnose.R
 \name{sb_classify}
 \alias{sb_classify}
-\title{Classify blocks: certified, flagged by evidence, flagged by spectrum}
+\title{Classify blocks (deprecated; flagging is now built into strain_test)}
 \usage{
 sb_classify(obj, alpha = 0.05, evidence_threshold = 0.75)
 }
 \arguments{
 \item{obj}{a \code{strain_test} object.}
 
-\item{alpha}{significance threshold for \code{p_cert} and \code{p_spec}.}
+\item{alpha}{ignored (retained for backwards compatibility).}
 
-\item{evidence_threshold}{threshold on \code{P_H1} for evidence-based flagging.}
+\item{evidence_threshold}{ignored.}
 }
 \value{
-a list with \code{alpha}, \code{evidence_threshold}, \code{certified},
-\code{flagged_evidence}, \code{flagged_spectral}, \code{candidates} (the union) and the
-descriptive aggregate strain \code{T}.
+a list with \code{flagged} (indices of flagged blocks) and \code{clusters}.
 }
 \description{
-Three categories:
-\itemize{
-\item \strong{certified} (any likelihood): \code{p_cert <= alpha}.
-\item \strong{flagged_evidence} (any likelihood): \code{P_H1 >= evidence_threshold}.
-\item \strong{flagged_spectral} (Gaussian likelihood only): \code{p_spec <= alpha}.
-}
+Classify blocks (deprecated; flagging is now built into strain_test)
 }

@@ -4,19 +4,12 @@
 \alias{sb_validate_blocks}
 \title{Validate a block family}
 \usage{
-sb_validate_blocks(
-  blocks,
-  parts,
-  pivot = c("auto", "marginal", "conditional"),
-  max_size = 50L
-)
+sb_validate_blocks(blocks, parts, max_size = 50L)
 }
 \arguments{
 \item{blocks}{list of blocks.}
 
 \item{parts}{an \code{sb_parts} object.}
-
-\item{pivot}{as in \code{\link[=strain_test]{strain_test()}}.}
 
 \item{max_size}{largest allowed block.}
 }
@@ -24,7 +17,8 @@ sb_validate_blocks(
 \code{list(ok, problems, notes)}.
 }
 \description{
-Checks index range, size, that every pivot is admissible under the chosen
-pivot, and, when the fit carries component information, that
-no block straddles two latent components.
+Checks index range, size, admissibility at every hyperparameter node
+(conditional pivot), that no block straddles two latent components or
+equals a whole component, and that each block has at least one free
+direction under constraints.
 }

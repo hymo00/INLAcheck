@@ -6,20 +6,24 @@
 \usage{
 strain_test(
   parts,
-  blocks,
+  blocks = "auto",
   kappa_design = 3,
   pi1 = 0.5,
   pivot = c("auto", "marginal", "conditional"),
   rho2_min = 0.1,
+  flag_bf = 10,
+  rho2_floor = 0.1,
   R_spec = 100000L,
-  seed = 1L
+  seed = 1L,
+  Qprior0 = NULL,
+  cover = FALSE
 )
 }
 \arguments{
 \item{parts}{an \code{sb_parts} object.}
 
-\item{blocks}{list of predeclared blocks (integer latent indices; overlap
-allowed).}
+\item{blocks}{\code{"auto"} for automatic LGOCV blocks, or a list of predeclared
+blocks (integer latent indices; overlap allowed).}
 
 \item{kappa_design}{predeclared severity of the reciprocal alternative
 (default 3, so gamma = phi^2). Must not be tuned after seeing the data.}
@@ -33,20 +37,25 @@ otherwise), \code{"marginal"} or \code{"conditional"}.}
 \item{rho2_min}{minimum informativeness (rho2 at the modal node) for the
 spectral p-value. Blocks below this threshold get \code{p_spec = NA}.}
 
+\item{flag_bf}{Bayes factor threshold for flagging (default 10).}
+
+\item{rho2_floor}{rho2 threshold for weakly-informed classification.}
+
 \item{R_spec}{Monte Carlo draws for non-isotropic spectra (Gaussian
 likelihood only).}
 
 \item{seed}{seed for the spectral Monte Carlo (the caller's RNG state is
 restored). \code{NULL} uses the current stream.}
+
+\item{Qprior0}{optional prior precision at a data-independent theta0
+(passed to \code{\link[=sb_blocks_auto]{sb_blocks_auto()}} when \code{blocks = "auto"}).}
+
+\item{cover}{logical; if TRUE and \code{blocks = "auto"}, keep only blocks
+needed to cover all nodes per component.}
 }
 \value{
-an object of class \code{strain_test} whose \code{table} has one row per block:
-\code{m} (pivot dimension), \code{size} (|V|), \code{boundary} (|Markov blanket|), \code{M},
-\code{kappa_hat}, \code{rho2}, \code{rho2_mode}, \code{min_a}, \code{p_cert}, \code{P_H1} (posterior
-probability of H1), \code{D} (conflict statistic at the modal node) and, for a
-Gaussian likelihood, \code{p_spec} (at the modal node, \code{NA} when
-\code{rho2_mode < rho2_min}). Internal columns \code{logBF}, \code{bf_ok}, \code{logB_minus},
-\code{logB_plus} are retained for the extension.
+an object of class \code{strain_test} with \code{table} (per block), \code{nodes}
+(per node), and \code{clusters} (per cluster).
 }
 \description{
 Refit-free diagnostics for every predeclared block

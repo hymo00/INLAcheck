@@ -17,5 +17,5 @@ sb_blocks_windows(idx, width, step = width)
 a list of integer vectors.
 }
 \description{
-Contiguous windows of an index vector
+Leftover tail nodes are merged into the last window.
 }

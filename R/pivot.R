@@ -49,8 +49,42 @@ sb_pivot_map <- function(QVV, V, constr = NULL, pivot = "conditional") {
            "constraints (d = 0)", call. = FALSE)
     B <- qr.Q(qrD, complete = TRUE)[, seq.int(qrD$rank + 1L, m), drop = FALSE]
   }
-  J <- crossprod(B, QVV %*% B)
-  list(T = sym_isqrt(J) %*% t(B), d = ncol(B))
+  J <- base::crossprod(B, QVV %*% B)
+  R <- chol((J + t(J)) / 2)
+  list(T = forwardsolve(t(R), t(B)), d = ncol(B))
+}
+
+#' F(V): the block plus every node coupled to it through D.
+#' @param D data curvature (sparse symmetric).
+#' @param V integer block indices.
+#' @return sorted integer vector.
+#' @noRd
+sb_Fset <- function(D, V) {
+  sort(unique(c(V, which(Matrix::colSums(abs(D[V, , drop = FALSE])) > 0))))
+}
+
+#' Psi_V = (Q Sigma_c Q)_{VV} via the Q-D+DSD identity plus kriging correction.
+#' @param parts an `sb_parts` object.
+#' @param V integer block indices.
+#' @param k integration node.
+#' @param Si selected inverse (CsparseMatrix), unconstrained Sigma on the
+#'   augmented pattern. The kriging correction is applied here.
+#' @return dense m x m symmetric matrix.
+#' @noRd
+sb_block_psi <- function(parts, V, k, Si) {
+  Q <- parts$Qprior[[k]]; Dk <- parts$D[[k]]
+  Fv <- sb_Fset(Dk, V)
+  Psi <- as.matrix(Q[V, V, drop = FALSE] - Dk[V, V, drop = FALSE]) +
+    as.matrix(Dk[V, Fv, drop = FALSE]) %*%
+    as.matrix(Si[Fv, Fv, drop = FALSE]) %*%
+    as.matrix(Dk[Fv, V, drop = FALSE])
+  if (!is.null(parts$kriging)) {
+    kr <- parts$kriging[[k]]
+    Ups <- as.matrix(t(parts$constr)[V, , drop = FALSE]) -
+      as.matrix(Dk[V, , drop = FALSE] %*% kr$SAt)
+    Psi <- Psi - Ups %*% kr$ASAt_inv %*% t(Ups)
+  }
+  (Psi + t(Psi)) / 2
 }
 
 #' Posterior of the block pivot at one node
@@ -61,21 +95,41 @@ sb_pivot_map <- function(QVV, V, constr = NULL, pivot = "conditional") {
 #' @param pivot `"marginal"` or `"conditional"` (already resolved).
 #' @param SQ optional precomputed `Sigma_c %*% Q[, V]` (n x |V|), to share one
 #'   multi-right-hand-side solve across blocks.
-#' @return list with `b`, `C`, `a`, `U`, `d` (= U'b), `W`, `F`, `T`, `m`
-#'   (pivot dimension) and `size` (= |V|).
+#' @param Psi optional precomputed `(Q Sigma_c Q)_{VV}` (m x m dense matrix).
+#'   When supplied and `need_W` is FALSE, the SQ solve path is skipped entirely.
+#' @param need_W if TRUE (default), force the SQ solve path so that W = Sigma F
+#'   is returned. The extension needs W.
+#' @return list with `b`, `C`, `a`, `U`, `d` (= U'b), `W` (NULL when skipped),
+#'   `F`, `T`, `m` (pivot dimension) and `size` (= |V|).
 #' @noRd
-sb_block_core <- function(parts, V, k = 1L, pivot = "marginal", SQ = NULL) {
+sb_block_core <- function(parts, V, k = 1L, pivot = "marginal",
+                          SQ = NULL, Psi = NULL, need_W = TRUE, gk = NULL,
+                          QVV = NULL) {
   Q <- parts$Qprior[[k]]
-  map <- sb_pivot_map(Q[V, V, drop = FALSE], V, parts$constr, pivot)
-  T <- map$T
-  QcV <- Q[, V, drop = FALSE]
-  if (is.null(SQ)) SQ <- sb_sigma_times(parts, k, QcV)        # Sigma_c Q_{.V}
-  G <- as.matrix(Matrix::crossprod(QcV, SQ))                    # Q_{V.} Sigma_c Q_{.V}
-  C <- T %*% ((G + t(G)) / 2) %*% t(T); C <- (C + t(C)) / 2
-  b <- as.numeric(T %*% as.numeric(Matrix::crossprod(QcV, parts$mu[[k]] - parts$mu0[[k]])))
+  if (is.null(QVV)) QVV <- Q[V, V, drop = FALSE]
+  map <- sb_pivot_map(QVV, V, parts$constr, pivot)
+  Tv <- map$T
+  if (!is.null(gk)) {
+    b <- as.numeric(Tv %*% gk[V])
+  } else {
+    QcV <- Q[, V, drop = FALSE]
+    b <- as.numeric(Tv %*% as.numeric(Matrix::crossprod(QcV, parts$mu[[k]] - parts$mu0[[k]])))
+  }
+  if (!is.null(Psi) && !need_W) {
+    C <- Tv %*% Psi %*% t(Tv); C <- (C + t(C)) / 2
+    ev <- eigen(C, symmetric = TRUE)
+    return(list(b = b, C = C, a = 1 - ev$values, U = ev$vectors,
+                d = as.numeric(base::crossprod(ev$vectors, b)),
+                W = NULL, F = NULL, T = Tv,
+                m = map$d, size = length(V)))
+  }
+  if (!exists("QcV", inherits = FALSE)) QcV <- Q[, V, drop = FALSE]
+  if (is.null(SQ)) SQ <- sb_sigma_times(parts, k, QcV)
+  Psi_sq <- as.matrix(Matrix::crossprod(QcV, SQ))
+  C <- Tv %*% ((Psi_sq + t(Psi_sq)) / 2) %*% t(Tv); C <- (C + t(C)) / 2
   ev <- eigen(C, symmetric = TRUE)
   list(b = b, C = C, a = 1 - ev$values, U = ev$vectors,
-       d = as.numeric(crossprod(ev$vectors, b)),
-       W = SQ %*% t(T), F = as.matrix(QcV %*% t(T)), T = T,
+       d = as.numeric(base::crossprod(ev$vectors, b)),
+       W = SQ %*% t(Tv), F = as.matrix(QcV %*% t(Tv)), T = Tv,
        m = map$d, size = length(V))
 }

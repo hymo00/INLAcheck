@@ -12,15 +12,15 @@ Gaussianity in \code{\link[=strain_test]{strain_test()}}. Reading order:
 \item \code{parts.R}       the fit object: prior/posterior precisions, means, weights, helpers
 \item \code{pivot.R}       block -> whitened pivot -> posterior (b, C) -> (a, d)
 \item \code{inference.R}   M, kappa_hat, rho2, p_cert, p_spec, log B(s), BF from (a, d)
-\item \code{diagnose.R}    loop over nodes and blocks; classification
-\item \code{extension.R}   lift, tilt, region scale check, handoff
+\item \code{diagnose.R}    loop over nodes and blocks; reporting
+\item \code{extension.R}   lift, tilt, handoff
 \item \code{blocks.R}, \code{inla.R} block families and the INLA glue
 }
 }
 \details{
-Workflow: \code{\link[=sb_from_inla]{sb_from_inla()}} -> \code{\link[=strain_test]{strain_test()}} -> \code{\link[=sb_classify]{sb_classify()}} ->
-\code{\link[=sb_scale_check]{sb_scale_check()}} -> \code{\link[=sb_extend]{sb_extend()}} -> verification refit (\code{\link[=sb_generic3]{sb_generic3()}},
-\code{\link[=sb_delta_s]{sb_delta_s()}}).
+Workflow: \code{\link[=sb_from_inla]{sb_from_inla()}} -> \link{strain_test(blocks = "auto")} ->
+print / \code{\link[=sb_groups]{sb_groups()}} / \code{\link[=sb_nodes]{sb_nodes()}} / plot ->
+\code{\link[=sb_extend_clusters]{sb_extend_clusters()}} -> \code{\link[=sb_delta_s]{sb_delta_s()}}.
 }
 \author{
 \strong{Maintainer}: Mohammad Alhyari \email{hiari721@gmail.com}

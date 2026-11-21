@@ -9,43 +9,32 @@ sb_extend(
   blocks,
   kappa_design = 3,
   pi1 = 0.5,
-  subblocks = NULL,
   report_idx = NULL,
-  max_blocks = 8L,
-  R_spec = 20000L,
-  seed = 1L
+  max_blocks = 8L
 )
 }
 \arguments{
 \item{parts}{an \code{sb_parts} object.}
 
-\item{blocks}{list of candidate blocks (those whose strain survived the
-Gaussian scale check).}
+\item{blocks}{list of candidate blocks.}
 
 \item{kappa_design}{predeclared severity of the reciprocal alternative
 (default 3, gamma = phi^2).}
 
 \item{pi1}{predeclared prior probability of the non-Gaussian component.}
 
-\item{subblocks}{optional list of predeclared sub-blocks, each inside one
-block, tested under the extended model.}
-
 \item{report_idx}{latent indices whose extended marginals are
 returned next to the null ones.}
 
 \item{max_blocks}{maximum number of (merged) blocks; 3^L configurations are
 enumerated.}
-
-\item{R_spec}{Monte Carlo draws for sub-block \code{pbar_spec} (Gaussian likelihood).}
-
-\item{seed}{seed for that Monte Carlo.}
 }
 \value{
 an object of class \code{sb_extension} with \code{P_H1}, the scale
 weights \code{alpha}, \code{scale_posterior}, \code{logB} (refit-free log B per scale
 configuration), \code{refit_config} (the largest-weight configuration, where
 the verification refit of \code{\link[=sb_delta_s]{sb_delta_s()}} is run), \code{edge_mass}, and
-optionally \code{marginals} and \code{subblocks}.
+optionally \code{marginals}.
 }
 \description{
 Post-processing of the null fit: no refit. Each block gets one shared scale

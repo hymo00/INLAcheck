@@ -39,6 +39,13 @@ sb_fit_parts <- function(Qprior, Qpost, mu, weights, mu0 = NULL, constr = NULL,
   ## One sparse Cholesky per node, shared by every block.
   factors <- lapply(Qpost, function(P) Matrix::Cholesky(P, LDL = FALSE, super = NA))
 
+  ## Data curvature D_k = Qpost - Qprior per node (sparse; nonzero where obs load).
+  D <- lapply(seq_len(K), function(k) {
+    raw <- Qpost[[k]] - Qprior[[k]]
+    thr <- if (length(raw@x)) 1e-12 * max(abs(raw@x)) else 0
+    Matrix::forceSymmetric(Matrix::drop0(raw, tol = thr))
+  })
+
   kriging <- NULL
   if (!is.null(constr)) {
     constr <- as.matrix(constr)
@@ -57,7 +64,7 @@ sb_fit_parts <- function(Qprior, Qpost, mu, weights, mu0 = NULL, constr = NULL,
       list(SAt = SAt, ASAt_inv = solve(constr %*% SAt))
     })
   }
-  structure(list(Qprior = Qprior, Qpost = Qpost, factors = factors,
+  structure(list(Qprior = Qprior, Qpost = Qpost, factors = factors, D = D,
                  mu = lapply(mu, as.numeric), mu0 = lapply(mu0, as.numeric),
                  w = weights / sum(weights), K = K, n = n,
                  constr = constr, kriging = kriging, theta = theta,
@@ -76,6 +83,53 @@ sb_sigma_times <- function(parts, k, B) {
     out <- out - kr$SAt %*% (kr$ASAt_inv %*% crossprod(kr$SAt, as.matrix(B)))
   }
   out
+}
+
+## ---- selected inverse via INLA::inla.qinv ------------------------------------
+
+#' Augmented sparsity pattern: P with stored zeros for every pair inside each F(V).
+#' @param P a symmetric sparse precision matrix.
+#' @param Fsets list of integer vectors (one F(V) per block).
+#' @return a dsTMatrix with the augmented pattern. Stored zeros survive.
+#' @noRd
+sb_augmented_pattern <- function(P, Fsets, MF = NULL) {
+  n <- nrow(P); N <- length(Fsets)
+  if (is.null(MF))
+    MF <- Matrix::sparseMatrix(
+      i = unlist(Fsets), j = rep(seq_len(N), lengths(Fsets)),
+      x = 1, dims = c(n, N))
+  S <- MF %*% Matrix::t(MF)
+  S <- methods::as(S, "TsparseMatrix")
+  ut <- S@i <= S@j
+  si <- S@i[ut]; sj <- S@j[ut]
+
+  Pt <- methods::as(methods::as(P, "symmetricMatrix"), "TsparseMatrix")
+  pi_ <- Pt@i; pj <- Pt@j; px <- Pt@x
+  if (Pt@uplo == "L") { tmp <- pi_; pi_ <- pj; pj <- tmp }
+
+  all_i <- c(pi_, si); all_j <- c(pj, sj); all_x <- c(px, rep(0, length(si)))
+  key <- all_i + all_j * as.double(n)
+  dup <- duplicated(key)
+  all_i <- all_i[!dup]; all_j <- all_j[!dup]; all_x <- all_x[!dup]
+  # for duplicates that were kept from P side, they already have the right value;
+  # for duplicates from S side, they are removed — P's value is kept.
+  # But we must ensure P's entries come FIRST so they survive dedup.
+  # They do: c(px, ...) puts P entries first, and duplicated() keeps the first.
+
+  stopifnot(sum(!dup) >= sum(ut))
+  new("dsTMatrix", i = as.integer(all_i), j = as.integer(all_j),
+      x = all_x, Dim = c(n, n), uplo = "U")
+}
+
+#' Selected inverse: Sigma on the augmented pattern of P, via INLA::inla.qinv.
+#' @param P posterior precision at one node (symmetric sparse).
+#' @param Fsets list of integer vectors (one F(V) per block).
+#' @return a CsparseMatrix (symmetric), or NULL if INLA is not available.
+#' @noRd
+sb_selinv <- function(P, Fsets, MF = NULL) {
+  if (!requireNamespace("INLA", quietly = TRUE)) return(NULL)
+  P_aug <- sb_augmented_pattern(P, Fsets, MF = MF)
+  methods::as(INLA::inla.qinv(P_aug), "CsparseMatrix")
 }
 
 ## ---- helpers (no statistical content) ----------------------------------------

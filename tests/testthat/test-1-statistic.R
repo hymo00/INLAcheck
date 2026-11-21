@@ -66,9 +66,12 @@ test_that("pivot X ~ N(0, I) a priori, proper and intrinsic", {
   }
 })
 
-test_that("admissibility: whole RW1 chain rejected (marginal), interior window accepted", {
-  expect_false(sb_validate_blocks(list(1:10), prior_parts(rw1(10)), pivot = "marginal")$ok)
-  expect_true(sb_validate_blocks(list(3:6), prior_parts(rw1(10)))$ok)
+test_that("admissibility: interior window accepted; d < 1 detected under constraint", {
+  suppressMessages(expect_true(sb_validate_blocks(list(3:6), prior_parts(rw1(10)))$ok))
+  pr1 <- prior_parts(rw1(10), constr = matrix(1, 1, 10))
+  suppressMessages(val <- sb_validate_blocks(list(5L), pr1))
+  expect_false(val$ok)
+  expect_true(any(grepl("d < 1", val$problems)))
 })
 
 test_that("constrained posterior: C matches dense kriging-corrected computation", {
@@ -78,5 +81,7 @@ test_that("constrained posterior: C matches dense kriging-corrected computation"
   Sd <- solve(as.matrix(Q + Diagonal(n, 1)))
   Sc <- Sd - Sd %*% t(Acon) %*% solve(Acon %*% Sd %*% t(Acon), Acon %*% Sd)
   H <- sym_isqrt(as.matrix(Q[V, V])); Cd <- H %*% as.matrix(Q[V, ]) %*% Sc %*% as.matrix(Q[, V]) %*% H
-  expect_lt(max(abs(sb_block_core(pr, V, pivot = "marginal")$C - Cd)), 1e-10)
+  cr <- sb_block_core(pr, V, pivot = "marginal")
+  expect_lt(max(abs(sort(eigen(cr$C, symmetric = TRUE)$values) -
+                    sort(eigen(Cd, symmetric = TRUE)$values))), 1e-10)
 })

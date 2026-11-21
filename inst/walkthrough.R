@@ -66,7 +66,8 @@ sb_pspec(M, cr$a)                    # Gaussian likelihood, fixed theta, exact
 blocks <- sb_blocks_windows(1:n, 4)  # -> blocks.R
 res <- strain_test(parts, blocks)      # -> diagnose.R
 print(res)
-sb_classify(res, B = 1)[c("certified", "flagged")]
+sb_groups(res, flagged = TRUE)                            # flagged blocks
+sb_clusters_table(res)                                     # cluster summaries
 
 ## ---------------------------------------------------------------------------
 ## STEP 7 (v17 Steps 11-13). The extension. First the lift by hand:
@@ -78,13 +79,8 @@ st <- ht$sb_stack(parts, list(V), 1); tl <- ht$sb_tilt(st, s)
 mu_s <- mu - as.numeric(st$W %*% (tl$Xi %*% st$b))
 max(abs(mu_s - solve(Qs + tau_e * diag(n), tau_e * y)))   # ~1e-15
 ## and the full handoff:
-ex <- sb_extend(parts, list(V), subblocks = sb_subblocks(V, 2), report_idx = V)
+ex <- sb_extend(parts, list(V), report_idx = V)
 print(ex)                                                 # -> extension.R
 ## Delta_s (eq:Delta): refit at ex$refit_config, then
 ## sb_delta_s(logml_refit, logml_null, ex$logB[ex$refit_config])
 
-## ---------------------------------------------------------------------------
-## STEP 8 (v17 Step 12). Region-level scale check: does a Gaussian scale on a
-## larger region explain the strain?
-sc <- sb_scale_check(parts, region = 37:64, blocks = list(V))
-sc$region_scale; sc$blocks
