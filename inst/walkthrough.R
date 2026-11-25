@@ -66,8 +66,8 @@ sb_pspec(M, cr$a)                    # Gaussian likelihood, fixed theta, exact
 blocks <- sb_blocks_windows(1:n, 4)  # -> blocks.R
 res <- strain_test(parts, blocks)      # -> diagnose.R
 print(res)
-sb_groups(res, flagged = TRUE)                            # flagged blocks
-sb_clusters_table(res)                                     # cluster summaries
+as.data.frame(res, flagged = TRUE)                         # flagged blocks
+summary(res)                                               # cluster details
 
 ## ---------------------------------------------------------------------------
 ## STEP 7 (v17 Steps 11-13). The extension. First the lift by hand:

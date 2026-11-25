@@ -18,10 +18,6 @@ test_that("planted shock: top block, flagged, top BF; extension picks it up", {
   expect_gt(ex$scale_posterior[1, 3], 0.9)
   expect_lt(abs(ex$alpha[1, "alpha_plus"] - exp(log(1 / (g + 1)) + tab$logB_plus[top] - tab$logBF[top])), 1e-8)
   expect_lt(sb_extend(pr, blocks[10])$P_H1, 0.9)
-  ## sb_classify deprecated wrapper still works
-  cl <- sb_classify(res)
-  expect_true(top %in% cl$flagged)
-  expect_true(top %in% cl$flagged_evidence)
 })
 
 withr_options <- function(opts, expr) { old <- options(opts); on.exit(options(old)); expr }
@@ -87,9 +83,9 @@ test_that("identity path matches SQ path for C_V", {
   cr_sq <- sb_block_core(pr, V, 1, "marginal", need_W = TRUE)
   ## Identity path
   Dk <- pr$D[[1]]
-  Fv <- sb_Fset(Dk, V)
+  Fv <- oracle_Fset(Dk, V)
   Sig <- solve(as.matrix(pr$Qpost[[1]]))
-  Psi <- sb_block_psi(pr, V, 1, as(Sig, "CsparseMatrix"))
+  Psi <- oracle_block_psi(pr, V, 1, as(Sig, "CsparseMatrix"))
   cr_id <- sb_block_core(pr, V, 1, "marginal", Psi = Psi, need_W = FALSE)
   expect_lt(max(abs(cr_sq$C - cr_id$C)), 1e-10)
   expect_lt(max(abs(cr_sq$a - cr_id$a)), 1e-10)
@@ -104,7 +100,7 @@ test_that("identity path with constraints matches SQ path", {
   V <- 10:13
   cr_sq <- sb_block_core(pr, V, 1, "conditional", need_W = TRUE)
   Sig <- solve(as.matrix(pr$Qpost[[1]]))
-  Psi <- sb_block_psi(pr, V, 1, as(Sig, "CsparseMatrix"))
+  Psi <- oracle_block_psi(pr, V, 1, as(Sig, "CsparseMatrix"))
   cr_id <- sb_block_core(pr, V, 1, "conditional", Psi = Psi, need_W = FALSE)
   expect_lt(max(abs(cr_sq$C - cr_id$C)), 1e-10)
   expect_lt(max(abs(cr_sq$a - cr_id$a)), 1e-10)
@@ -160,6 +156,6 @@ test_that("drop0 tolerance prevents F(V) inflation from rounding noise", {
   Qp_noisy <- forceSymmetric(Qp_noisy)
   pr <- sb_fit_parts(list(Q), list(Qp_noisy), list(mu), 1)
   V <- 5:8
-  Fv <- sb_Fset(pr$D[[1]], V)
+  Fv <- oracle_Fset(pr$D[[1]], V)
   expect_equal(Fv, sort(V))
 })

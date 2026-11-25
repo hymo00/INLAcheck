@@ -179,7 +179,7 @@ sb_extend <- function(parts, blocks, kappa_design = 3, pi1 = 0.5,
 #' @return a list of `sb_extension` objects, one per cluster.
 #' @export
 sb_extend_clusters <- function(obj, parts, ...) {
-  cl_tab <- obj$clusters
+  cl_tab <- .build_cluster_table(obj$table, obj$blocks)
   if (!nrow(cl_tab)) return(list())
   lapply(seq_len(nrow(cl_tab)), function(r) {
     cid <- cl_tab$cluster[r]

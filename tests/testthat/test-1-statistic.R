@@ -81,7 +81,5 @@ test_that("constrained posterior: C matches dense kriging-corrected computation"
   Sd <- solve(as.matrix(Q + Diagonal(n, 1)))
   Sc <- Sd - Sd %*% t(Acon) %*% solve(Acon %*% Sd %*% t(Acon), Acon %*% Sd)
   H <- sym_isqrt(as.matrix(Q[V, V])); Cd <- H %*% as.matrix(Q[V, ]) %*% Sc %*% as.matrix(Q[, V]) %*% H
-  cr <- sb_block_core(pr, V, pivot = "marginal")
-  expect_lt(max(abs(sort(eigen(cr$C, symmetric = TRUE)$values) -
-                    sort(eigen(Cd, symmetric = TRUE)$values))), 1e-10)
+  expect_lt(max(abs(sb_block_core(pr, V, pivot = "marginal")$C - Cd)), 1e-10)
 })

@@ -50,41 +50,7 @@ sb_pivot_map <- function(QVV, V, constr = NULL, pivot = "conditional") {
     B <- qr.Q(qrD, complete = TRUE)[, seq.int(qrD$rank + 1L, m), drop = FALSE]
   }
   J <- base::crossprod(B, QVV %*% B)
-  R <- chol((J + t(J)) / 2)
-  list(T = forwardsolve(t(R), t(B)), d = ncol(B))
-}
-
-#' F(V): the block plus every node coupled to it through D.
-#' @param D data curvature (sparse symmetric).
-#' @param V integer block indices.
-#' @return sorted integer vector.
-#' @noRd
-sb_Fset <- function(D, V) {
-  sort(unique(c(V, which(Matrix::colSums(abs(D[V, , drop = FALSE])) > 0))))
-}
-
-#' Psi_V = (Q Sigma_c Q)_{VV} via the Q-D+DSD identity plus kriging correction.
-#' @param parts an `sb_parts` object.
-#' @param V integer block indices.
-#' @param k integration node.
-#' @param Si selected inverse (CsparseMatrix), unconstrained Sigma on the
-#'   augmented pattern. The kriging correction is applied here.
-#' @return dense m x m symmetric matrix.
-#' @noRd
-sb_block_psi <- function(parts, V, k, Si) {
-  Q <- parts$Qprior[[k]]; Dk <- parts$D[[k]]
-  Fv <- sb_Fset(Dk, V)
-  Psi <- as.matrix(Q[V, V, drop = FALSE] - Dk[V, V, drop = FALSE]) +
-    as.matrix(Dk[V, Fv, drop = FALSE]) %*%
-    as.matrix(Si[Fv, Fv, drop = FALSE]) %*%
-    as.matrix(Dk[Fv, V, drop = FALSE])
-  if (!is.null(parts$kriging)) {
-    kr <- parts$kriging[[k]]
-    Ups <- as.matrix(t(parts$constr)[V, , drop = FALSE]) -
-      as.matrix(Dk[V, , drop = FALSE] %*% kr$SAt)
-    Psi <- Psi - Ups %*% kr$ASAt_inv %*% t(Ups)
-  }
-  (Psi + t(Psi)) / 2
+  list(T = sym_isqrt(J) %*% t(B), d = ncol(B))
 }
 
 #' Posterior of the block pivot at one node

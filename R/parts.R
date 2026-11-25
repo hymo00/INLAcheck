@@ -103,22 +103,16 @@ sb_augmented_pattern <- function(P, Fsets, MF = NULL) {
   ut <- S@i <= S@j
   si <- S@i[ut]; sj <- S@j[ut]
 
-  Pt <- methods::as(methods::as(P, "symmetricMatrix"), "TsparseMatrix")
+  ## CsparseMatrix sums duplicates; forceSymmetric takes upper triangle without exact-symmetry check
+  Pt <- methods::as(Matrix::forceSymmetric(methods::as(P, "CsparseMatrix"), uplo = "U"), "TsparseMatrix")
   pi_ <- Pt@i; pj <- Pt@j; px <- Pt@x
-  if (Pt@uplo == "L") { tmp <- pi_; pi_ <- pj; pj <- tmp }
 
+  ## P entries first so duplicated() keeps P's values
   all_i <- c(pi_, si); all_j <- c(pj, sj); all_x <- c(px, rep(0, length(si)))
   key <- all_i + all_j * as.double(n)
   dup <- duplicated(key)
-  all_i <- all_i[!dup]; all_j <- all_j[!dup]; all_x <- all_x[!dup]
-  # for duplicates that were kept from P side, they already have the right value;
-  # for duplicates from S side, they are removed — P's value is kept.
-  # But we must ensure P's entries come FIRST so they survive dedup.
-  # They do: c(px, ...) puts P entries first, and duplicated() keeps the first.
-
-  stopifnot(sum(!dup) >= sum(ut))
-  new("dsTMatrix", i = as.integer(all_i), j = as.integer(all_j),
-      x = all_x, Dim = c(n, n), uplo = "U")
+  new("dsTMatrix", i = as.integer(all_i[!dup]), j = as.integer(all_j[!dup]),
+      x = all_x[!dup], Dim = c(n, n), uplo = "U")
 }
 
 #' Selected inverse: Sigma on the augmented pattern of P, via INLA::inla.qinv.

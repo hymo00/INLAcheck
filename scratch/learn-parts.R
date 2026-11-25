@@ -169,7 +169,7 @@ cat("D matches Qpost - Qprior?", max(abs(as.matrix(Dk) - D_manual)) < 1e-14, "\n
 ## F(V) = V (observations only load on themselves). For models where an
 ## observation loads on several latent nodes (e.g. a likelihood factor
 ## connecting two nodes), F(V) expands beyond V.
-Fv <- LGMdiag:::sb_Fset(Dk, V)
+Fv <- sort(unique(c(V, which(Matrix::colSums(abs(Dk[V, , drop = FALSE])) > 0))))
 cat("F(V) for V =", paste(V, collapse = ":"), ":", paste(Fv, collapse = ", "), "\n")
 cat("  F(V) = V because D is diagonal (Gaussian likelihood)\n")
 
@@ -183,22 +183,30 @@ cat("  F(V) = V because D is diagonal (Gaussian likelihood)\n")
 ##
 ## The diagnostic has TWO paths for C_V = (Q Sigma Q)_{VV}:
 ##
-##   IDENTITY PATH (fast, needs selected inverse):
-##     Batched F-sets via sparse product: MF = (|D| MV != 0) | (MV != 0)
-##     sb_selinv(Qpost, Fsets, MF)  -- selected inverse on F(V) pairs
+##   THREE PATHS for Sigma (chosen automatically per node k):
+##
+##   1. DENSE SOLVE (n <= LGMdiag.dense_threshold, default 5000):
+##        solve(Qpost[[k]]) -> full n x n Sigma, store as CsparseMatrix.
+##        One O(n^3) factorisation per k; for n=200 this is ~0.01s vs
+##        ~0.14s per inla.qinv call, so it dominates for small models.
+##
+##   2. SELECTED INVERSE (n > threshold, INLA available):
+##        sb_selinv(Qpost, Fsets, MF) -> inla.qinv on the augmented pattern.
+##        Only computes Sigma on the F(V) pairs needed. Wins for large n.
+##
+##   3. SQ SOLVE (fallback when INLA unavailable and n > threshold):
+##        sb_sigma_times(parts, k, Q[,V]) per block -> one Cholesky solve each.
+##
+##   Once Sigma (or selected entries) are obtained, the identity path runs:
 ##     Triplet lookup: convert Q, D, Si to full symmetric triplets once per k,
-##       then .gather_blocks() extracts all Q[V,V], D[V,V], D[F,V], Si[F,F]
-##       in one vectorised match() per matrix.  The inner loop does only dense
-##       algebra.  DSAt = D %*% kr$SAt precomputed once per k for constraints.
+##       then process blocks in chunks (default 50k, option LGMdiag.chunk):
+##       .gather_blocks() extracts Q[V,V], D[V,V], D[F,V], Si[F,F] for the
+##       chunk, the inner loop does only dense algebra, then the chunk's
+##       submatrices are freed.  DSAt = D %*% kr$SAt precomputed once per k.
 ##     gk = Q(mu-mu0) precomputed once per node
 ##     sb_block_core(..., Psi=Psi, QVV=QVV, need_W=FALSE, gk=gk)
-##     Spot check: M and logBF on 10 blocks vs solve path (NOTE only)
 ##
-##   SQ SOLVE PATH (fallback when INLA unavailable):
-##     sb_sigma_times(parts, k, Q[,V]) -> SQ = Sigma Q[,V]
-##     sb_block_core(..., need_W=TRUE) -> does the solve internally
-##
-## Both give the same (a, d); strain_test picks automatically.
+## All three give the same (a, d); strain_test picks automatically.
 ##
 ## The downstream arithmetic is the same either way:
 ##   inference.R: sb_M_node(a, d), sb_rho2(a), sb_pcert (spline-interpolated

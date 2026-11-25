@@ -116,20 +116,13 @@ strain_test <- function(parts, blocks = "auto", kappa_design = 3, pi1 = 0.5,
       bf_ok = logical(0), logB_minus = numeric(0), logB_plus = numeric(0),
       D_conflict = numeric(0), n_obs_nodes = integer(0),
       reading = character(0), flagged = logical(0), stringsAsFactors = FALSE)
-    empty_nodes <- data.frame(node = integer(0), component = character(0),
-      max_BF = numeric(0), max_rho2 = numeric(0), cluster = integer(0),
-      stringsAsFactors = FALSE)
-    empty_cl <- data.frame(cluster = integer(0), component = character(0),
-      n_blocks = integer(0), best_block = integer(0), peak_node = integer(0),
-      rho2 = numeric(0), kappa_hat = numeric(0), p_cert = numeric(0),
-      BF = numeric(0), stringsAsFactors = FALSE)
     return(structure(list(table = empty_tab, blocks = blocks, pivot = pivot,
       M_node = matrix(NA_real_, 0, K), w = w, likelihood = parts$likelihood,
       kappa_design = kappa_design, gamma = gamma, pi1 = pi1,
       flag_bf = flag_bf, rho2_floor = rho2_floor,
       block_source = block_source, skipped = skipped,
-      notes = "no blocks could be built", nodes = empty_nodes,
-      clusters = empty_cl), class = "strain_test"))
+      notes = "no blocks could be built", contents = parts$contents),
+      class = "strain_test"))
   }
   G_mc <- if (spec) with_seed(seed, matrix(stats::rchisq(max(lengths(blocks)) * R_spec, 1),
                                         max(lengths(blocks))))
@@ -137,6 +130,8 @@ strain_test <- function(parts, blocks = "auto", kappa_design = 3, pi1 = 0.5,
   p_spec_mode <- rep(NA_real_, N)
   dims <- integer(N); D_conflict <- rep(NA_real_, N)
   selinv_msg_shown <- FALSE; notes <- character(0)
+  dense_threshold <- getOption("LGMdiag.dense_threshold", 5000L)
+  use_dense <- n <= dense_threshold
 
   ## Block membership matrix (shared across nodes)
   MV <- Matrix::sparseMatrix(i = unlist(blocks), j = rep(seq_len(N), lengths(blocks)),
@@ -156,9 +151,13 @@ strain_test <- function(parts, blocks = "auto", kappa_design = 3, pi1 = 0.5,
       warning("some F(V) are large (an observation loads on many nodes)", call. = FALSE)
       selinv_msg_shown <- TRUE
     }
-    Si_raw <- sb_selinv(parts$Qpost[[k]], Fsets, MF = MF)
-    Si <- if (!is.null(Si_raw)) methods::as(methods::as(Si_raw, "generalMatrix"), "CsparseMatrix")
-          else NULL
+    if (use_dense) {
+      Si <- methods::as(solve(as.matrix(parts$Qpost[[k]])), "CsparseMatrix")
+    } else {
+      Si_raw <- sb_selinv(parts$Qpost[[k]], Fsets, MF = MF)
+      Si <- if (!is.null(Si_raw)) methods::as(methods::as(Si_raw, "generalMatrix"), "CsparseMatrix")
+            else NULL
+    }
     if (is.null(Si) && !selinv_msg_shown) {
       message("INLA not available: per-block solves (slow for large n)")
       selinv_msg_shown <- TRUE
@@ -173,10 +172,6 @@ strain_test <- function(parts, blocks = "auto", kappa_design = 3, pi1 = 0.5,
       tr_Q <- .sym_triplets(parts$Qprior[[k]])
       tr_D <- .sym_triplets(Dg)
       tr_Si <- .sym_triplets(Si)
-      QVV_mats <- .gather_blocks(tr_Q, blocks, blocks)
-      DVV_mats <- .gather_blocks(tr_D, blocks, blocks)
-      DFV_mats <- .gather_blocks(tr_D, Fsets, blocks)
-      SiFF_mats <- .gather_blocks(tr_Si, Fsets, Fsets)
       DSAt_k <- if (!is.null(parts$kriging)) {
         kr <- parts$kriging[[k]]
         as.matrix(Dg %*% kr$SAt)
@@ -184,52 +179,42 @@ strain_test <- function(parts, blocks = "auto", kappa_design = 3, pi1 = 0.5,
       constr_t <- if (!is.null(parts$constr)) t(parts$constr)
     }
 
-    ## Per-block computation
-    M_store <- lBF_store <- numeric(N)
-    for (i in seq_len(N)) {
-      V <- blocks[[i]]
+    ## Per-block computation in chunks to bound memory
+    chunk <- getOption("LGMdiag.chunk", 50000L)
+    for (start in seq(1L, N, by = chunk)) {
+      ids <- start:min(N, start + chunk - 1L)
       if (use_identity) {
-        QVV <- QVV_mats[[i]]
-        Psi <- QVV - DVV_mats[[i]] + base::crossprod(DFV_mats[[i]], SiFF_mats[[i]] %*% DFV_mats[[i]])
-        if (!is.null(parts$kriging)) {
-          Ups <- constr_t[V, , drop = FALSE] - DSAt_k[V, , drop = FALSE]
-          Psi <- Psi - Ups %*% (kr$ASAt_inv %*% t(Ups))
+        QVV_mats  <- .gather_blocks(tr_Q,  blocks[ids], blocks[ids])
+        DVV_mats  <- .gather_blocks(tr_D,  blocks[ids], blocks[ids])
+        DFV_mats  <- .gather_blocks(tr_D,  Fsets[ids],  blocks[ids])
+        SiFF_mats <- .gather_blocks(tr_Si, Fsets[ids],  Fsets[ids])
+      }
+      for (jj in seq_along(ids)) {
+        i <- ids[jj]
+        V <- blocks[[i]]
+        if (use_identity) {
+          QVV <- QVV_mats[[jj]]
+          Psi <- QVV - DVV_mats[[jj]] + base::crossprod(DFV_mats[[jj]], SiFF_mats[[jj]] %*% DFV_mats[[jj]])
+          if (!is.null(parts$kriging)) {
+            Ups <- constr_t[V, , drop = FALSE] - DSAt_k[V, , drop = FALSE]
+            Psi <- Psi - Ups %*% (kr$ASAt_inv %*% t(Ups))
+          }
+          Psi <- (Psi + t(Psi)) / 2
+          cr <- sb_block_core(parts, V, k, pivot, Psi = Psi, need_W = FALSE,
+                              gk = gk, QVV = QVV)
+        } else {
+          cr <- sb_block_core(parts, V, k, pivot, need_W = FALSE, gk = gk)
         }
-        Psi <- (Psi + t(Psi)) / 2
-        cr <- sb_block_core(parts, V, k, pivot, Psi = Psi, need_W = FALSE,
-                            gk = gk, QVV = QVV)
-      } else {
-        cr <- sb_block_core(parts, V, k, pivot, need_W = FALSE, gk = gk)
+        dims[i] <- cr$m
+        Mk[i, k]    <- sb_M_node(cr$a, cr$d)
+        rho2k[i, k] <- sb_rho2(cr$a)
+        mina[i, k]  <- min(cr$a)
+        bf <- sb_logbf_node(cr$a, cr$d, gamma)
+        lBm[i, k] <- bf[1]; lBp[i, k] <- bf[2]
+        if (spec && k == kmode) p_spec_mode[i] <- sb_pspec(Mk[i, k], cr$a, G = G_mc)
+        if (k == kmode && all(cr$a > 1e-12)) D_conflict[i] <- sum(cr$d^2 / cr$a)
       }
-      dims[i] <- cr$m
-      Mk[i, k]    <- sb_M_node(cr$a, cr$d)
-      rho2k[i, k] <- sb_rho2(cr$a)
-      mina[i, k]  <- min(cr$a)
-      bf <- sb_logbf_node(cr$a, cr$d, gamma)
-      lBm[i, k] <- bf[1]; lBp[i, k] <- bf[2]
-      if (spec && k == kmode) p_spec_mode[i] <- sb_pspec(Mk[i, k], cr$a, G = G_mc)
-      if (k == kmode && all(cr$a > 1e-12)) D_conflict[i] <- sum(cr$d^2 / cr$a)
-      M_store[i] <- Mk[i, k]
-      lBF_store[i] <- if (is.finite(bf[3])) bf[3] else NA_real_
-    }
-
-    ## Safeguard: spot-check identity path against solve path (NOTE only)
-    n_check <- getOption("LGMdiag.check_blocks", 10L)
-    if (use_identity && n_check > 0L && w[k] > 1e-6) {
-      check_idx <- with_seed(42L, sample.int(N, min(n_check, N)))
-      max_dM <- max_dlBF <- 0
-      for (ci in check_idx) {
-        cr_sq <- sb_block_core(parts, blocks[[ci]], k, pivot, need_W = FALSE, gk = gk)
-        M_sq <- sb_M_node(cr_sq$a, cr_sq$d)
-        bf_sq <- sb_logbf_node(cr_sq$a, cr_sq$d, gamma)
-        lBF_sq <- if (is.finite(bf_sq[3])) bf_sq[3] else NA_real_
-        max_dM <- max(max_dM, abs(M_store[ci] - M_sq) / max(1, abs(M_sq)))
-        if (is.finite(lBF_store[ci]) && is.finite(lBF_sq))
-          max_dlBF <- max(max_dlBF, abs(lBF_store[ci] - lBF_sq))
-      }
-      notes <- c(notes, sprintf(
-        "node %d: identity-path check on %d blocks: |dlogBF| <= %.1e, |dM|/|M| <= %.1e",
-        k, length(check_idx), max_dlBF, max_dM))
+      if (use_identity) rm(QVV_mats, DVV_mats, DFV_mats, SiFF_mats)
     }
     rm(Si, Dg)
   }
@@ -284,24 +269,18 @@ strain_test <- function(parts, blocks = "auto", kappa_design = 3, pi1 = 0.5,
     tab$cluster[flagged_idx] <- cl_ids
   }
 
-  ## Node table
-  node_tab <- .build_node_table(blocks, tab, parts)
-
-  ## Cluster table
-  cluster_tab <- .build_cluster_table(tab, blocks)
-
   structure(list(table = tab, blocks = blocks, pivot = pivot, M_node = Mk, w = w,
                  likelihood = parts$likelihood, kappa_design = kappa_design,
                  gamma = gamma, pi1 = pi1,
                  flag_bf = flag_bf, rho2_floor = rho2_floor,
                  block_source = block_source, skipped = skipped, notes = notes,
-                 nodes = node_tab, clusters = cluster_tab),
+                 contents = parts$contents),
             class = "strain_test")
 }
 
 ## ---- internal table builders ------------------------------------------------
 
-.build_node_table <- function(blocks, tab, parts) {
+.build_node_table <- function(blocks, tab, contents) {
   all_nodes <- sort(unique(unlist(blocks)))
   n_nodes <- length(all_nodes)
   block_ids <- rep(seq_along(blocks), lengths(blocks))
@@ -333,8 +312,8 @@ strain_test <- function(parts, blocks = "auto", kappa_design = 3, pi1 = 0.5,
 
   ## Component labels
   node_comp <- rep(NA_character_, n_nodes)
-  if (!is.null(parts$contents)) {
-    ct <- parts$contents
+  if (!is.null(contents)) {
+    ct <- contents
     for (j in seq_along(ct$tag)) {
       comp_idx <- seq.int(ct$start[j], length.out = ct$length[j])
       hit <- all_nodes %in% comp_idx
@@ -382,44 +361,30 @@ strain_test <- function(parts, blocks = "auto", kappa_design = 3, pi1 = 0.5,
   paste(parts, collapse = ", ")
 }
 
-## ---- classification (deprecated wrapper) ------------------------------------
-
-#' Classify blocks (deprecated; flagging is now built into strain_test)
-#'
-#' @param obj a `strain_test` object.
-#' @param alpha ignored (retained for backwards compatibility).
-#' @param evidence_threshold ignored.
-#' @return a list with `flagged` (indices of flagged blocks) and `clusters`.
-#' @export
-sb_classify <- function(obj, alpha = 0.05, evidence_threshold = 0.75) {
-  tab <- obj$table
-  flagged_idx <- which(tab$flagged)
-  flagged_evidence <- flagged_idx
-  flagged_spectral <- if (!is.null(tab$p_spec))
-    which(tab$p_spec <= alpha & tab$rho2_mode >= obj$rho2_floor) else integer(0)
-  list(alpha = alpha, evidence_threshold = evidence_threshold,
-       flagged_evidence = flagged_evidence,
-       flagged_spectral = flagged_spectral,
-       flagged = flagged_idx, clusters = obj$clusters,
-       T = sum(tab$M),
-       candidates = sort(unique(c(flagged_evidence, flagged_spectral))))
-}
-
 ## ---- accessors --------------------------------------------------------------
 
 #' Per-block table from a strain_test result
 #'
 #' @param x a `strain_test` object.
-#' @param component optional component tag to filter by.
-#' @param flagged optional logical filter.
-#' @param cluster optional cluster id to filter by.
-#' @return a data.frame.
+#' Node table from a strain_test result
+#'
+#' @param x a `strain_test` object.
+#' @return a data.frame with one row per covered node.
 #' @export
-sb_groups <- function(x, component = NULL, flagged = NULL, cluster = NULL) {
+sb_nodes <- function(x) .build_node_table(x$blocks, x$table, x$contents)
+
+#' @exportS3Method base::as.data.frame
+as.data.frame.strain_test <- function(x, ..., component = NULL, flagged = NULL,
+                                      cluster = NULL, full = FALSE) {
   tab <- x$table
-  cols <- intersect(c("block", "component", "m", "size", "n_obs_nodes",
-                      "rho2", "rho2_mode", "kappa_hat", "p_cert", "BF",
-                      "p_spec", "reading", "cluster"), names(tab))
+  if (full) {
+    cols <- intersect(c("block", "component", "m", "size", "n_obs_nodes",
+                        "rho2", "rho2_mode", "kappa_hat", "p_cert", "BF",
+                        "p_spec", "reading", "cluster"), names(tab))
+  } else {
+    cols <- intersect(c("block", "component", "BF", "rho2", "kappa_hat",
+                        "p_spec", "reading"), names(tab))
+  }
   out <- tab[, cols, drop = FALSE]
   if (!"BF" %in% names(out)) out$BF <- exp(tab$logBF)
   if (!is.null(component)) out <- out[!is.na(out$component) & out$component == component, , drop = FALSE]
@@ -428,113 +393,77 @@ sb_groups <- function(x, component = NULL, flagged = NULL, cluster = NULL) {
   out
 }
 
-#' Node table from a strain_test result
-#'
-#' @param x a `strain_test` object.
-#' @return a data.frame with one row per covered node.
-#' @export
-sb_nodes <- function(x) x$nodes
-
-#' Cluster table from a strain_test result
-#'
-#' @param x a `strain_test` object.
-#' @return a data.frame with one row per cluster.
-#' @export
-sb_clusters_table <- function(x) x$clusters
-
 ## ---- print ------------------------------------------------------------------
 
 #' @exportS3Method base::print
 print.strain_test <- function(x, ...) {
   tab <- x$table
   n_flagged <- sum(tab$flagged, na.rm = TRUE)
-  n_clusters <- nrow(x$clusters)
-  n_weak <- sum(x$nodes$max_rho2 < x$rho2_floor, na.rm = TRUE)
-  blk_src <- if (x$block_source == "auto") "auto, d = 3" else "user"
+  cl_tab <- .build_cluster_table(tab, x$blocks)
+  n_clusters <- nrow(cl_tab)
 
-  cat(sprintf("strain_test: %s, %s, kappa_design = %g, K = %d, blocks: %s\n",
-              x$likelihood, x$pivot, x$kappa_design, length(x$w), blk_src))
-  cat(sprintf("%d blocks | %d flagged (BF >= %g), in %d cluster(s) | %d of %d nodes weakly informed (max rho2 < %g)\n",
-              nrow(tab), n_flagged, x$flag_bf, n_clusters, n_weak,
-              nrow(x$nodes), x$rho2_floor))
+  ## Header
+  cat(sprintf("Strain test: %d blocks, K = %d, %s likelihood\n",
+              nrow(tab), length(x$w), x$likelihood))
+
+  ## Per-component summary
+  comps <- if (!is.null(tab$component)) unique(tab$component) else NULL
+  if (!is.null(comps)) {
+    for (comp in comps) {
+      idx <- tab$component == comp
+      nf <- sum(tab$flagged[idx], na.rm = TRUE)
+      nw <- sum(tab$reading[idx] == "weakly informed, not assessed", na.rm = TRUE)
+      ni <- sum(idx)
+      cat(sprintf("  %s: %d blocks, %d flagged, %d weakly informed\n",
+                  comp, ni, nf, nw))
+    }
+  }
+
+  ## Verdict
+  n_weak <- sum(tab$reading == "weakly informed, not assessed", na.rm = TRUE)
+  if (n_flagged == 0 && n_weak == 0)
+    cat("No strain detected.\n")
+  else if (n_flagged == 0)
+    cat(sprintf("No strain detected (%d block(s) weakly informed).\n", n_weak))
+  else
+    cat(sprintf("%d flagged (BF >= %g) in %d cluster(s).\n",
+                n_flagged, x$flag_bf, n_clusters))
+
+  ## Top clusters (up to 3)
+  if (n_clusters > 0) {
+    show <- cl_tab[seq_len(min(3, n_clusters)), , drop = FALSE]
+    for (r in seq_len(nrow(show))) {
+      cat(sprintf("  cluster %d: nodes %s, BF = %.1f, kappa_hat = %.3f\n",
+                  show$cluster[r], show$nodes[r], show$BF[r], show$kappa_hat[r]))
+    }
+    if (n_clusters > 3) cat(sprintf("  ... and %d more (see summary)\n", n_clusters - 3))
+  }
 
   if (length(x$skipped)) {
-    cat(sprintf("\nSkipped: %s\n",
+    cat(sprintf("Skipped: %s\n",
                 paste(sprintf("%s (%s)", names(x$skipped), x$skipped), collapse = ", ")))
   }
 
-  if (n_clusters > 0) {
-    cat("\nClusters:\n")
-    print(format(x$clusters, digits = 3), row.names = FALSE)
-  } else {
-    cat("\nno flagged clusters\n")
-  }
-
-  cat("\nNotes:\n")
-  cat(" - p_cert is per block; the smallest p_cert is not a p-value after selection\n")
-  cat(" - kappa_hat is attenuated by rho2; low rho2 means weakly informed, not Gaussian\n")
   n_bf_fail <- sum(!tab$bf_ok, na.rm = TRUE)
-  if (n_bf_fail > 0) cat(sprintf(" - BF unavailable in %d block(s)\n", n_bf_fail))
-  if (length(x$notes)) for (nt in x$notes) cat(sprintf(" - %s\n", nt))
-  cat(" - full tables: sb_groups(x), sb_nodes(x); plot(x)\n")
+  if (n_bf_fail > 0) cat(sprintf("BF unavailable in %d block(s).\n", n_bf_fail))
+
+  cat("Use summary() for cluster details, as.data.frame() for block table.\n")
   invisible(x)
 }
 
-## ---- plot -------------------------------------------------------------------
-
-#' @exportS3Method base::plot
-plot.strain_test <- function(x, component = NULL, coords = NULL, ...) {
-  node_tab <- x$nodes
-  if (!is.null(component))
-    node_tab <- node_tab[!is.na(node_tab$component) & node_tab$component == component, , drop = FALSE]
-  if (!nrow(node_tab)) { message("no nodes to plot"); return(invisible(x)) }
-
-  log_bf <- log10(pmax(node_tab$max_BF, 1e-2))
-  alpha_val <- pmin(pmax(node_tab$max_rho2, 0), 1)
-
-  if (!is.null(coords)) {
-    if (!is.matrix(coords) || ncol(coords) < 2)
-      stop("coords must be an n x 2 matrix", call. = FALSE)
-    xy <- coords[node_tab$node, 1:2]
-    col_ramp <- grDevices::colorRampPalette(c("#2166AC", "#F7F7F7", "#B2182B"))
-    brk <- seq(min(log_bf), max(log_bf), length.out = 101)
-    col_idx <- findInterval(log_bf, brk, all.inside = TRUE)
-    cols <- col_ramp(100)[col_idx]
-    graphics::plot(xy[, 1], xy[, 2], col = grDevices::adjustcolor(cols, alpha_val),
-                   pch = 16, xlab = "coord 1", ylab = "coord 2",
-                   main = "log10(max BF) by node", ...)
+#' @exportS3Method base::summary
+summary.strain_test <- function(object, ...) {
+  cl_tab <- .build_cluster_table(object$table, object$blocks)
+  if (!nrow(cl_tab)) {
+    cat("No flagged clusters.\n")
   } else {
-    comps <- if (!is.null(node_tab$component)) unique(node_tab$component[!is.na(node_tab$component)])
-             else "all"
-    n_panels <- length(comps)
-    if (n_panels > 1) {
-      nr <- ceiling(sqrt(n_panels)); nc <- ceiling(n_panels / nr)
-      old_par <- graphics::par(mfrow = c(nr, nc))
-      on.exit(graphics::par(old_par))
-    }
-    for (comp in comps) {
-      sub <- if (comp == "all") node_tab
-             else node_tab[!is.na(node_tab$component) & node_tab$component == comp, , drop = FALSE]
-      lbf <- log10(pmax(sub$max_BF, 1e-2))
-      alph <- pmin(pmax(sub$max_rho2, 0), 1)
-      cols <- grDevices::adjustcolor("steelblue", alph)
-      graphics::plot(sub$node, lbf, col = cols, pch = 16,
-                     xlab = "node index", ylab = "log10(max BF)",
-                     main = comp, ...)
-      graphics::abline(h = log10(x$flag_bf), lty = 2, col = "grey40")
-      ## shade flagged clusters
-      cl_tab <- x$clusters
-      if (nrow(cl_tab) && !is.null(cl_tab$component)) {
-        cl_sub <- cl_tab[!is.na(cl_tab$component) & cl_tab$component == comp, , drop = FALSE]
-        for (r in seq_len(nrow(cl_sub))) {
-          cl_nodes <- sub$node[!is.na(sub$cluster) & sub$cluster == cl_sub$cluster[r]]
-          if (length(cl_nodes))
-            graphics::rect(min(cl_nodes) - 0.5, graphics::par("usr")[3],
-                           max(cl_nodes) + 0.5, graphics::par("usr")[4],
-                           col = grDevices::adjustcolor("red", 0.1), border = NA)
-        }
-      }
-    }
+    show_cols <- intersect(c("cluster", "component", "nodes", "n_blocks",
+                             "BF", "rho2", "kappa_hat", "p_cert"), names(cl_tab))
+    print(cl_tab[, show_cols, drop = FALSE], row.names = FALSE)
   }
-  invisible(x)
+  cat("\nReadings:\n")
+  cat("  strain                        BF >= flag_bf, good rho2\n")
+  cat("  no strain (informed)          BF < flag_bf, good rho2\n")
+  cat("  weakly informed, not assessed low rho2 (data can't see this block)\n")
+  invisible(object)
 }

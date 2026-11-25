@@ -10,12 +10,10 @@
 #' 6. `blocks.R`, `inla.R` block families and the INLA glue
 #'
 #' Workflow: [sb_from_inla()] -> [strain_test(blocks = "auto")] ->
-#' print / [sb_groups()] / [sb_nodes()] / plot ->
+#' print / summary / as.data.frame / [sb_nodes()] ->
 #' [sb_extend_clusters()] -> [sb_delta_s()].
 #'
 #' @import Matrix
 #' @importFrom methods as
-#' @importFrom graphics abline par plot rect
-#' @importFrom grDevices adjustcolor colorRampPalette
 #' @keywords internal
 "_PACKAGE"

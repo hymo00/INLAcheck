@@ -69,6 +69,28 @@ draw_Qx <- function(Q, R) {
   as.matrix(crossprod(P, L %*% matrix(rnorm(n * R), n, R)))
 }
 
+## F(V): block + every node coupled through D (oracle for deleted sb_Fset).
+oracle_Fset <- function(D, V) {
+  sort(unique(c(V, which(Matrix::colSums(abs(D[V, , drop = FALSE])) > 0))))
+}
+
+## Psi_V = (Q Sigma_c Q)_{VV} via Q-D+DSD identity (oracle for deleted sb_block_psi).
+oracle_block_psi <- function(parts, V, k, Si) {
+  Q <- parts$Qprior[[k]]; Dk <- parts$D[[k]]
+  Fv <- oracle_Fset(Dk, V)
+  Psi <- as.matrix(Q[V, V, drop = FALSE] - Dk[V, V, drop = FALSE]) +
+    as.matrix(Dk[V, Fv, drop = FALSE]) %*%
+    as.matrix(Si[Fv, Fv, drop = FALSE]) %*%
+    as.matrix(Dk[Fv, V, drop = FALSE])
+  if (!is.null(parts$kriging)) {
+    kr <- parts$kriging[[k]]
+    Ups <- as.matrix(t(parts$constr)[V, , drop = FALSE]) -
+      as.matrix(Dk[V, , drop = FALSE] %*% kr$SAt)
+    Psi <- Psi - Ups %*% kr$ASAt_inv %*% t(Ups)
+  }
+  (Psi + t(Psi)) / 2
+}
+
 ## Dense log marginal likelihood of y = x + e, x ~ N(0, Qm^{-1}), e ~ N(0, I/tau_e).
 lml_dense <- function(Qm, y, tau_e) {
   S <- solve(Qm) + diag(length(y)) / tau_e

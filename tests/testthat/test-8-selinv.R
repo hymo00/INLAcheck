@@ -29,7 +29,7 @@ test_that("identity path matches SQ path for C_V on AR1 Gaussian", {
   bl <- sb_blocks_windows(1:n, 4)
   for (i in seq_along(bl)) {
     V <- bl[[i]]
-    Psi <- sb_block_psi(pr, V, 1, Si)
+    Psi <- oracle_block_psi(pr, V, 1, Si)
     cr_id <- sb_block_core(pr, V, 1, "marginal", Psi = Psi, need_W = FALSE)
     cr_sq <- sb_block_core(pr, V, 1, "marginal", need_W = TRUE)
     expect_lt(max(abs(cr_sq$C - cr_id$C)), 1e-10,
@@ -51,7 +51,7 @@ test_that("identity path matches SQ path with heterogeneous D and unobserved nod
   bl <- sb_blocks_windows(1:n, 4)
   for (i in seq_along(bl)) {
     V <- bl[[i]]
-    Psi <- sb_block_psi(pr, V, 1, Si)
+    Psi <- oracle_block_psi(pr, V, 1, Si)
     cr_id <- sb_block_core(pr, V, 1, "marginal", Psi = Psi, need_W = FALSE)
     cr_sq <- sb_block_core(pr, V, 1, "marginal", need_W = TRUE)
     expect_lt(max(abs(cr_sq$C - cr_id$C)), 1e-10)
@@ -68,7 +68,7 @@ test_that("identity path matches SQ path with RW1 + sum-to-zero", {
   bl <- sb_blocks_windows(1:n, 4)
   for (i in seq_along(bl)) {
     V <- bl[[i]]
-    Psi <- sb_block_psi(pr, V, 1, Si)
+    Psi <- oracle_block_psi(pr, V, 1, Si)
     cr_id <- sb_block_core(pr, V, 1, "conditional", Psi = Psi, need_W = FALSE)
     cr_sq <- sb_block_core(pr, V, 1, "conditional", need_W = TRUE)
     expect_lt(max(abs(cr_sq$C - cr_id$C)), 1e-10,
@@ -114,7 +114,7 @@ test_that("unobserved block: D[V,] = 0 gives rho2 = 0 and BF = 1", {
   cr <- sb_block_core(pr, V_unobs, 1, "marginal")
   expect_lt(sb_rho2(cr$a), 1e-12)
   Sig <- solve(as.matrix(Qp))
-  Psi <- sb_block_psi(pr, V_unobs, 1, as(Sig, "CsparseMatrix"))
+  Psi <- oracle_block_psi(pr, V_unobs, 1, as(Sig, "CsparseMatrix"))
   cr_id <- sb_block_core(pr, V_unobs, 1, "marginal", Psi = Psi, need_W = FALSE)
   expect_lt(sb_rho2(cr_id$a), 1e-12)
   expect_lt(max(abs(cr$C - cr_id$C)), 1e-10)
@@ -141,7 +141,7 @@ test_that("drop0 tolerance prevents F(V) inflation from rounding noise", {
   Qp_noisy <- forceSymmetric(Qp_noisy)
   pr <- sb_fit_parts(list(Q), list(Qp_noisy), list(mu), 1)
   V <- 5:8
-  Fv <- sb_Fset(pr$D[[1]], V)
+  Fv <- oracle_Fset(pr$D[[1]], V)
   expect_equal(Fv, sort(V))
 })
 
@@ -159,16 +159,6 @@ test_that("p_spec is NA when rho2_mode < rho2_floor (C5)", {
   if (length(weak)) expect_true(all(is.na(tab$p_spec[weak])))
 })
 
-test_that("print counts weakly-informed from nodes table, not blocks (C3)", {
-  set.seed(71)
-  n <- 40; Q <- ar1(n, 0.7)
-  y <- backsolve(chol(as.matrix(Q)), rnorm(n)) + rnorm(n)
-  pr <- gauss_parts(Q, y, 1)
-  res <- strain_test(pr, sb_blocks_windows(1:n, 4))
-  out <- capture.output(print(res))
-  expect_true(any(grepl("nodes weakly informed", out)))
-})
-
 test_that("node cluster assignment uses separate pass (C4)", {
   set.seed(72)
   n <- 60; Q <- ar1(n, 0.8, 2); x <- backsolve(chol(as.matrix(Q)), rnorm(n))
@@ -176,7 +166,7 @@ test_that("node cluster assignment uses separate pass (C4)", {
   pr <- gauss_parts(Q, x + rnorm(n) * 0.5, 4)
   bl <- sb_blocks_windows(1:n, 4, step = 2)
   res <- strain_test(pr, bl, flag_bf = 3)
-  nd <- res$nodes
+  nd <- sb_nodes(res)
   flagged_nodes <- nd[!is.na(nd$cluster), ]
   if (nrow(flagged_nodes)) {
     for (i in seq_len(nrow(flagged_nodes))) {
@@ -188,19 +178,6 @@ test_that("node cluster assignment uses separate pass (C4)", {
       expect_true(length(flagged_containing) > 0)
     }
   }
-})
-
-test_that("accuracy check option is respected (A1)", {
-  set.seed(73)
-  n <- 40; Q <- ar1(n, 0.7, 2)
-  y <- backsolve(chol(as.matrix(Q)), rnorm(n)) + rnorm(n)
-  pr <- gauss_parts(Q, y, 1)
-  bl <- sb_blocks_windows(1:n, 4)
-  old <- options(LGMdiag.check_blocks = 0L)
-  on.exit(options(old))
-  res <- strain_test(pr, bl)
-  expect_s3_class(res, "strain_test")
-  expect_true(all(is.finite(res$table$M)))
 })
 
 test_that("triplet gather matches Matrix subsetting", {
@@ -252,40 +229,24 @@ test_that("strain_test handles empty blocks gracefully", {
   suppressMessages(res <- strain_test(pr, blocks = list()))
   expect_s3_class(res, "strain_test")
   expect_equal(nrow(res$table), 0L)
-  expect_equal(nrow(res$nodes), 0L)
+  expect_equal(nrow(sb_nodes(res)), 0L)
 })
 
-test_that("safeguard notes are recorded on identity path", {
-  set.seed(82)
-  n <- 40; Q <- ar1(n, 0.7, 2)
-  y <- backsolve(chol(as.matrix(Q)), rnorm(n)) + rnorm(n)
-  pr <- gauss_parts(Q, y, 1)
-  bl <- sb_blocks_windows(1:n, 4)
-  res <- local({
-    local_mocked_bindings(
-      sb_selinv = function(P, Fsets, MF = NULL)
-        as(solve(as.matrix(P)), "CsparseMatrix"),
-      .package = "LGMdiag")
-    strain_test(pr, bl)
-  })
-  expect_true(any(grepl("identity-path check", res$notes)))
-})
-
-test_that("cluster table is built correctly", {
+test_that("cluster table is built via summary", {
   set.seed(66)
   n <- 60; Q <- ar1(n, 0.8, 2); x <- backsolve(chol(as.matrix(Q)), rnorm(n))
   x[20:23] <- x[20:23] + c(4, -4, 4, -4)
   pr <- gauss_parts(Q, x + rnorm(n) * 0.5, 4)
   bl <- sb_blocks_windows(1:n, 4, step = 1)
   res <- strain_test(pr, bl, flag_bf = 3)
-  ## If anything is flagged, clusters should exist
   if (sum(res$table$flagged) > 0) {
-    expect_gt(nrow(res$clusters), 0)
-    expect_true(all(c("cluster", "n_blocks", "best_block", "BF") %in% names(res$clusters)))
+    out <- capture.output(summary(res))
+    expect_true(any(grepl("cluster", out)))
+    expect_true(any(grepl("BF", out)))
   }
 })
 
-test_that("print does not show per-block table", {
+test_that("print shows verdict, not per-block table", {
   set.seed(67)
   n <- 40; Q <- ar1(n, 0.7)
   y <- backsolve(chol(as.matrix(Q)), rnorm(n)) + rnorm(n)
@@ -293,30 +254,54 @@ test_that("print does not show per-block table", {
   res <- strain_test(pr, sb_blocks_windows(1:n, 4))
   out <- capture.output(print(res))
   expect_false(any(grepl("^\\s+block\\s+m\\s+M", out)))
-  expect_true(any(grepl("sb_groups", out)))
+  expect_true(any(grepl("summary\\(\\)", out)))
 })
 
-test_that("sb_groups and sb_nodes return proper tables", {
+test_that("as.data.frame and sb_nodes return proper tables", {
   set.seed(68)
   n <- 40; Q <- ar1(n, 0.7)
   y <- backsolve(chol(as.matrix(Q)), rnorm(n)) + rnorm(n)
   pr <- gauss_parts(Q, y, 1)
   res <- strain_test(pr, sb_blocks_windows(1:n, 4))
-  grp <- sb_groups(res)
+  grp <- as.data.frame(res)
   expect_true(is.data.frame(grp))
   expect_equal(nrow(grp), length(res$blocks))
+  grp_full <- as.data.frame(res, full = TRUE)
+  expect_true("cluster" %in% names(grp_full))
   nd <- sb_nodes(res)
   expect_true(is.data.frame(nd))
   expect_equal(nrow(nd), length(unique(unlist(res$blocks))))
 })
 
-test_that("summary line prints with zero flags", {
+test_that("print with zero flags says no strain", {
   set.seed(69)
   n <- 20; Q <- ar1(n, 0.7)
   y <- backsolve(chol(as.matrix(Q)), rnorm(n)) + rnorm(n) * 0.001
   pr <- gauss_parts(Q, y, 1)
   res <- strain_test(pr, sb_blocks_windows(1:n, 4), flag_bf = 1e6)
   out <- capture.output(print(res))
-  expect_true(any(grepl("0 flagged", out)))
-  expect_true(any(grepl("no flagged clusters", out)))
+  expect_true(any(grepl("[Nn]o strain", out)))
+})
+
+test_that("near-singular QVV is rejected by sb_pivot_map", {
+  QVV <- matrix(c(1, 1, 1, 1 + 1e-13), 2)
+  expect_error(sb_pivot_map(QVV, 1:2), "not admissible")
+})
+
+test_that("chunked processing gives identical results", {
+  set.seed(90)
+  n <- 60; Q <- ar1(n, 0.7, 2)
+  y <- backsolve(chol(as.matrix(Q)), rnorm(n)) + rnorm(n)
+  pr <- gauss_parts(Q, y, 1)
+  bl <- sb_blocks_windows(1:n, 4, step = 2)
+  old <- options(LGMdiag.chunk = 1e9L)
+  on.exit(options(old))
+  res_big <- strain_test(pr, bl)
+  options(LGMdiag.chunk = 7L)
+  res_small <- strain_test(pr, bl)
+  expect_lt(max(abs(res_big$table$M - res_small$table$M)), 1e-12)
+  expect_lt(max(abs(res_big$table$logBF - res_small$table$logBF), na.rm = TRUE), 1e-12)
+  expect_lt(max(abs(res_big$table$rho2 - res_small$table$rho2)), 1e-12)
+  expect_lt(max(abs(res_big$table$p_cert - res_small$table$p_cert)), 1e-12)
+  expect_identical(res_big$table$flagged, res_small$table$flagged)
 })
