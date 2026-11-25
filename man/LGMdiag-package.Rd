@@ -18,8 +18,8 @@ Gaussianity in \code{\link[=strain_test]{strain_test()}}. Reading order:
 }
 }
 \details{
-Workflow: \code{\link[=sb_from_inla]{sb_from_inla()}} -> \link{strain_test(blocks = "auto")} ->
-print / \code{\link[=sb_groups]{sb_groups()}} / \code{\link[=sb_nodes]{sb_nodes()}} / plot ->
+Workflow: \code{\link[=sb_from_inla]{sb_from_inla()}} -> \code{\link[=strain_test]{strain_test()}} ->
+print / summary / as.data.frame / \code{\link[=sb_nodes]{sb_nodes()}} ->
 \code{\link[=sb_extend_clusters]{sb_extend_clusters()}} -> \code{\link[=sb_delta_s]{sb_delta_s()}}.
 }
 \author{

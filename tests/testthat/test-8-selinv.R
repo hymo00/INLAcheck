@@ -26,7 +26,7 @@ test_that("identity path matches SQ path for C_V on AR1 Gaussian", {
   pr <- gauss_parts(Q, y, 1)
   Sig_dense <- solve(as.matrix(pr$Qpost[[1]]))
   Si <- as(Sig_dense, "CsparseMatrix")
-  bl <- sb_blocks_windows(1:n, 4)
+  bl <- test_windows(1:n, 4)
   for (i in seq_along(bl)) {
     V <- bl[[i]]
     Psi <- oracle_block_psi(pr, V, 1, Si)
@@ -48,7 +48,7 @@ test_that("identity path matches SQ path with heterogeneous D and unobserved nod
   pr <- sb_fit_parts(list(Q), list(Qp), list(mu), 1, likelihood = "gaussian")
   Sig_dense <- solve(as.matrix(Qp))
   Si <- as(Sig_dense, "CsparseMatrix")
-  bl <- sb_blocks_windows(1:n, 4)
+  bl <- test_windows(1:n, 4)
   for (i in seq_along(bl)) {
     V <- bl[[i]]
     Psi <- oracle_block_psi(pr, V, 1, Si)
@@ -65,7 +65,7 @@ test_that("identity path matches SQ path with RW1 + sum-to-zero", {
   pr <- gauss_parts(Q, y, 1, constr = A)
   Sig_dense <- solve(as.matrix(pr$Qpost[[1]]))
   Si <- as(Sig_dense, "CsparseMatrix")
-  bl <- sb_blocks_windows(1:n, 4)
+  bl <- test_windows(1:n, 4)
   for (i in seq_along(bl)) {
     V <- bl[[i]]
     Psi <- oracle_block_psi(pr, V, 1, Si)
@@ -82,7 +82,7 @@ test_that("full strain_test tables match when using dense Sigma as selected inve
   n <- 40; Q <- ar1(n, 0.7, 2)
   y <- backsolve(chol(as.matrix(Q)), rnorm(n)) + rnorm(n)
   pr <- gauss_parts(Q, y, 1)
-  bl <- sb_blocks_windows(1:n, 4)
+  bl <- test_windows(1:n, 4)
   ## SQ-path: mock sb_selinv to return NULL
   tab_sq <- local({
     local_mocked_bindings(sb_selinv = function(...) NULL, .package = "LGMdiag")
@@ -125,7 +125,7 @@ test_that("INLA fallback gives identical results when sb_selinv returns NULL", {
   n <- 40; Q <- ar1(n, 0.7, 2)
   y <- backsolve(chol(as.matrix(Q)), rnorm(n)) + rnorm(n)
   pr <- gauss_parts(Q, y, 1)
-  bl <- sb_blocks_windows(1:n, 4)
+  bl <- test_windows(1:n, 4)
   local_mocked_bindings(sb_selinv = function(...) NULL, .package = "LGMdiag")
   res <- strain_test(pr, bl)
   expect_s3_class(res, "strain_test")
@@ -152,7 +152,7 @@ test_that("p_spec is NA when rho2_mode < rho2_floor (C5)", {
   Qp[1:5, 1:5] <- Qp[1:5, 1:5] + Diagonal(5, 2)
   mu <- as.numeric(solve(Qp, rep(0, n)))
   pr <- sb_fit_parts(list(Q), list(Qp), list(mu), 1, likelihood = "gaussian")
-  bl <- sb_blocks_windows(1:n, 4)
+  bl <- test_windows(1:n, 4)
   res <- strain_test(pr, bl, rho2_floor = 0.5)
   tab <- res$table
   weak <- which(tab$rho2_mode < 0.5)
@@ -164,7 +164,7 @@ test_that("node cluster assignment uses separate pass (C4)", {
   n <- 60; Q <- ar1(n, 0.8, 2); x <- backsolve(chol(as.matrix(Q)), rnorm(n))
   x[20:23] <- x[20:23] + c(4, -4, 4, -4)
   pr <- gauss_parts(Q, x + rnorm(n) * 0.5, 4)
-  bl <- sb_blocks_windows(1:n, 4, step = 2)
+  bl <- test_windows(1:n, 4, step = 2)
   res <- strain_test(pr, bl, flag_bf = 3)
   nd <- sb_nodes(res)
   flagged_nodes <- nd[!is.na(nd$cluster), ]
@@ -237,7 +237,7 @@ test_that("cluster table is built via summary", {
   n <- 60; Q <- ar1(n, 0.8, 2); x <- backsolve(chol(as.matrix(Q)), rnorm(n))
   x[20:23] <- x[20:23] + c(4, -4, 4, -4)
   pr <- gauss_parts(Q, x + rnorm(n) * 0.5, 4)
-  bl <- sb_blocks_windows(1:n, 4, step = 1)
+  bl <- test_windows(1:n, 4, step = 1)
   res <- strain_test(pr, bl, flag_bf = 3)
   if (sum(res$table$flagged) > 0) {
     out <- capture.output(summary(res))
@@ -251,7 +251,7 @@ test_that("print shows verdict, not per-block table", {
   n <- 40; Q <- ar1(n, 0.7)
   y <- backsolve(chol(as.matrix(Q)), rnorm(n)) + rnorm(n)
   pr <- gauss_parts(Q, y, 1)
-  res <- strain_test(pr, sb_blocks_windows(1:n, 4))
+  res <- strain_test(pr, test_windows(1:n, 4))
   out <- capture.output(print(res))
   expect_false(any(grepl("^\\s+block\\s+m\\s+M", out)))
   expect_true(any(grepl("summary\\(\\)", out)))
@@ -262,7 +262,7 @@ test_that("as.data.frame and sb_nodes return proper tables", {
   n <- 40; Q <- ar1(n, 0.7)
   y <- backsolve(chol(as.matrix(Q)), rnorm(n)) + rnorm(n)
   pr <- gauss_parts(Q, y, 1)
-  res <- strain_test(pr, sb_blocks_windows(1:n, 4))
+  res <- strain_test(pr, test_windows(1:n, 4))
   grp <- as.data.frame(res)
   expect_true(is.data.frame(grp))
   expect_equal(nrow(grp), length(res$blocks))
@@ -278,7 +278,7 @@ test_that("print with zero flags says no strain", {
   n <- 20; Q <- ar1(n, 0.7)
   y <- backsolve(chol(as.matrix(Q)), rnorm(n)) + rnorm(n) * 0.001
   pr <- gauss_parts(Q, y, 1)
-  res <- strain_test(pr, sb_blocks_windows(1:n, 4), flag_bf = 1e6)
+  res <- strain_test(pr, test_windows(1:n, 4), flag_bf = 1e6)
   out <- capture.output(print(res))
   expect_true(any(grepl("[Nn]o strain", out)))
 })
@@ -293,7 +293,7 @@ test_that("chunked processing gives identical results", {
   n <- 60; Q <- ar1(n, 0.7, 2)
   y <- backsolve(chol(as.matrix(Q)), rnorm(n)) + rnorm(n)
   pr <- gauss_parts(Q, y, 1)
-  bl <- sb_blocks_windows(1:n, 4, step = 2)
+  bl <- test_windows(1:n, 4, step = 2)
   old <- options(LGMdiag.chunk = 1e9L)
   on.exit(options(old))
   res_big <- strain_test(pr, bl)

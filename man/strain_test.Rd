@@ -6,17 +6,15 @@
 \usage{
 strain_test(
   parts,
-  blocks = "auto",
+  blocks = NULL,
   kappa_design = 3,
   pi1 = 0.5,
   pivot = c("auto", "marginal", "conditional"),
-  rho2_min = 0.1,
   flag_bf = 10,
   rho2_floor = 0.1,
   R_spec = 100000L,
   seed = 1L,
-  Qprior0 = NULL,
-  cover = FALSE
+  Qprior0 = NULL
 )
 }
 \arguments{
@@ -34,12 +32,10 @@ blocks (integer latent indices; overlap allowed).}
 \item{pivot}{\code{"auto"} (conditional when constraints exist, marginal
 otherwise), \code{"marginal"} or \code{"conditional"}.}
 
-\item{rho2_min}{minimum informativeness (rho2 at the modal node) for the
-spectral p-value. Blocks below this threshold get \code{p_spec = NA}.}
-
 \item{flag_bf}{Bayes factor threshold for flagging (default 10).}
 
-\item{rho2_floor}{rho2 threshold for weakly-informed classification.}
+\item{rho2_floor}{rho2 threshold below which blocks are weakly informed
+and \code{p_spec} is set to NA (default 0.1).}
 
 \item{R_spec}{Monte Carlo draws for non-isotropic spectra (Gaussian
 likelihood only).}
@@ -48,10 +44,7 @@ likelihood only).}
 restored). \code{NULL} uses the current stream.}
 
 \item{Qprior0}{optional prior precision at a data-independent theta0
-(passed to \code{\link[=sb_blocks_auto]{sb_blocks_auto()}} when \code{blocks = "auto"}).}
-
-\item{cover}{logical; if TRUE and \code{blocks = "auto"}, keep only blocks
-needed to cover all nodes per component.}
+(passed to \code{\link[=sb_blocks_auto]{sb_blocks_auto()}} when \code{blocks} is NULL).}
 }
 \value{
 an object of class \code{strain_test} with \code{table} (per block), \code{nodes}

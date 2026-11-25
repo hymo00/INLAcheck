@@ -9,7 +9,7 @@
 #' 5. `extension.R`   lift, tilt, handoff
 #' 6. `blocks.R`, `inla.R` block families and the INLA glue
 #'
-#' Workflow: [sb_from_inla()] -> [strain_test(blocks = "auto")] ->
+#' Workflow: [sb_from_inla()] -> [strain_test()] ->
 #' print / summary / as.data.frame / [sb_nodes()] ->
 #' [sb_extend_clusters()] -> [sb_delta_s()].
 #'

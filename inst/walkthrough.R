@@ -63,7 +63,7 @@ sb_pspec(M, cr$a)                    # Gaussian likelihood, fixed theta, exact
 
 ## ---------------------------------------------------------------------------
 ## STEP 6. The whole table: Steps 1-5 for every block, averaged over nodes.
-blocks <- sb_blocks_windows(1:n, 4)  # -> blocks.R
+blocks <- lapply(seq(1, n - 3, by = 4), function(s) s:(s + 3L))  # manual windows
 res <- strain_test(parts, blocks)      # -> diagnose.R
 print(res)
 as.data.frame(res, flagged = TRUE)                         # flagged blocks

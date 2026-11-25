@@ -74,29 +74,27 @@
 #' @param seed seed for the spectral Monte Carlo (the caller's RNG state is
 #'   restored). `NULL` uses the current stream.
 #' @param Qprior0 optional prior precision at a data-independent theta0
-#'   (passed to [sb_blocks_auto()] when `blocks = "auto"`).
-#' @param cover logical; if TRUE and `blocks = "auto"`, keep only blocks
-#'   needed to cover all nodes per component.
+#'   (passed to [sb_blocks_auto()] when `blocks` is NULL).
 #' @return an object of class `strain_test` with `table` (per block), `nodes`
 #'   (per node), and `clusters` (per cluster).
 #' @export
-strain_test <- function(parts, blocks = "auto", kappa_design = 3, pi1 = 0.5,
+strain_test <- function(parts, blocks = NULL, kappa_design = 3, pi1 = 0.5,
                       pivot = c("auto", "marginal", "conditional"),
                       flag_bf = 10, rho2_floor = 0.1,
                       R_spec = 1e5L, seed = 1L,
-                      Qprior0 = NULL, cover = FALSE) {
+                      Qprior0 = NULL) {
   stopifnot(inherits(parts, "sb_parts"), pi1 > 0, pi1 < 1)
   pivot <- sb_resolve_pivot(parts, match.arg(pivot))
   spec <- identical(parts$likelihood, "gaussian")
 
   ## Block source
   block_source <- "user"; skipped <- character(0)
-  if (identical(blocks, "auto")) {
-    blocks <- sb_blocks_auto(parts, Qprior0 = Qprior0, cover = cover, seed = seed)
+  if (is.null(blocks)) {
+    blocks <- sb_blocks_auto(parts, Qprior0 = Qprior0, seed = seed)
     block_source <- "auto"
     skipped <- attr(blocks, "skipped") %||% character(0)
   } else {
-    if (!is.list(blocks)) stop("blocks must be 'auto' or a list of integer vectors", call. = FALSE)
+    if (!is.list(blocks)) stop("blocks must be NULL or a list of integer vectors", call. = FALSE)
     suppressMessages(val <- sb_validate_blocks(blocks, parts))
     if (!val$ok) stop(paste(val$problems, collapse = "; "), call. = FALSE)
   }

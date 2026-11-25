@@ -67,9 +67,9 @@ test_that("pivot X ~ N(0, I) a priori, proper and intrinsic", {
 })
 
 test_that("admissibility: interior window accepted; d < 1 detected under constraint", {
-  suppressMessages(expect_true(sb_validate_blocks(list(3:6), prior_parts(rw1(10)))$ok))
+  suppressMessages(expect_true(LGMdiag:::sb_validate_blocks(list(3:6), prior_parts(rw1(10)))$ok))
   pr1 <- prior_parts(rw1(10), constr = matrix(1, 1, 10))
-  suppressMessages(val <- sb_validate_blocks(list(5L), pr1))
+  suppressMessages(val <- LGMdiag:::sb_validate_blocks(list(5L), pr1))
   expect_false(val$ok)
   expect_true(any(grepl("d < 1", val$problems)))
 })

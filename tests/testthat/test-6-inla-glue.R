@@ -59,7 +59,7 @@ test_that("contents are aligned with the latent index space", {
   ct <- list(tag = c("Predictor", "f1", "f2"), start = c(1L, 21L, 26L), length = c(20L, 5L, 5L))
   pr <- sb_from_inla(mock_fit(Q, Q + Diagonal(10), numeric(10), contents = ct))
   expect_equal(sb_component_index(pr, "f2"), 6:10)
-  expect_false(sb_validate_blocks(list(4:7), pr)$ok)            # straddles f1 / f2
-  expect_true(sb_validate_blocks(list(2:4), pr)$ok)
+  expect_false(LGMdiag:::sb_validate_blocks(list(4:7), pr)$ok)            # straddles f1 / f2
+  expect_true(LGMdiag:::sb_validate_blocks(list(2:4), pr)$ok)
 })
 

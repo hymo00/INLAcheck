@@ -4,7 +4,7 @@
 \alias{sb_blocks_auto}
 \title{Automatic LGOCV blocks for every latent component}
 \usage{
-sb_blocks_auto(parts, d_target = 3L, Qprior0 = NULL, seed = 1L, cover = FALSE)
+sb_blocks_auto(parts, d_target = 3L, Qprior0 = NULL, seed = 1L)
 }
 \arguments{
 \item{parts}{an \code{sb_parts} object with \code{contents}.}
@@ -14,8 +14,6 @@ sb_blocks_auto(parts, d_target = 3L, Qprior0 = NULL, seed = 1L, cover = FALSE)
 \item{Qprior0}{optional prior precision at a data-independent theta0.}
 
 \item{seed}{RNG seed for the iid shortcut.}
-
-\item{cover}{if TRUE, per component keep only blocks needed to cover all nodes.}
 }
 \value{
 a list of integer vectors with attributes \code{component} (tag per block),
@@ -24,5 +22,5 @@ a list of integer vectors with attributes \code{component} (tag per block),
 \description{
 Loops over all components in \code{parts$contents}, skipping predictors, fixed
 effects (length 1), and components too short for \code{d_target}. Each component
-gets correlation-based blocks via \code{\link[=sb_blocks_lgocv]{sb_blocks_lgocv()}}.
+gets correlation-based blocks via the internal LGOCV builder.
 }

@@ -5,7 +5,7 @@ test_that("planted shock: top block, flagged, top BF; extension picks it up", {
   n <- 200; Q <- ar1(n, 0.8, 2); x <- backsolve(chol(as.matrix(Q)), rnorm(n))
   x[101:104] <- x[101:104] + c(3, -3, 3, -3)
   pr <- gauss_parts(Q, x + rnorm(n) * 0.5, 4)
-  blocks <- sb_blocks_windows(1:n, 4)
+  blocks <- test_windows(1:n, 4)
   res <- strain_test(pr, blocks); tab <- res$table
   top <- which.min(tab$p_cert)
   expect_true(all(101:104 %in% blocks[[top]]))
@@ -25,7 +25,7 @@ withr_options <- function(opts, expr) { old <- options(opts); on.exit(options(ol
 test_that("results do not depend on the caller's RNG", {
   set.seed(41)
   n <- 60; R1 <- ar1(n, 0.7); y <- backsolve(chol(as.matrix(R1)), rnorm(n)) + rnorm(n)
-  pr <- gauss_parts(R1, y, 1); bl <- sb_blocks_windows(1:n, 3)
+  pr <- gauss_parts(R1, y, 1); bl <- test_windows(1:n, 3)
   a <- strain_test(pr, bl)$table
   set.seed(1); u1 <- runif(1); set.seed(1); invisible(strain_test(pr, bl[1:2])); u2 <- runif(1)
   expect_identical(u1, u2)
@@ -60,7 +60,7 @@ test_that("constrained workflow runs end to end with the conditional pivot", {
   set.seed(43)
   n <- 40; Q <- rw1(n, 3); A <- matrix(1, 1, n); y <- cumsum(rnorm(n)) + rnorm(n)
   pr <- gauss_parts(Q, y, 1, constr = A)
-  res <- strain_test(pr, sb_blocks_windows(1:n, 4))
+  res <- strain_test(pr, test_windows(1:n, 4))
   expect_equal(res$pivot, "conditional")
   expect_true(all(res$table$m == 3L))
 })
@@ -69,7 +69,7 @@ test_that("p_spec is reported only for a declared Gaussian likelihood", {
   set.seed(44)
   n <- 40; Q <- ar1(n); y <- backsolve(chol(as.matrix(Q)), rnorm(n)) + rnorm(n)
   pr <- gauss_parts(Q, y, 1); pr$likelihood <- "poisson"
-  tab <- strain_test(pr, sb_blocks_windows(1:n, 4))$table
+  tab <- strain_test(pr, test_windows(1:n, 4))$table
   expect_null(tab$p_spec)
 })
 
@@ -111,7 +111,7 @@ test_that("full strain_test tables match across identity and SQ paths", {
   n <- 60; Q <- ar1(n, 0.7, 2)
   y <- backsolve(chol(as.matrix(Q)), rnorm(n)) + rnorm(n)
   pr <- gauss_parts(Q, y, 1)
-  bl <- sb_blocks_windows(1:n, 4)
+  bl <- test_windows(1:n, 4)
   ## Force SQ path: mock out sb_selinv to return NULL
   local_mocked_bindings(sb_selinv = function(...) NULL, .package = "LGMdiag")
   tab_sq <- strain_test(pr, bl)$table
@@ -142,7 +142,7 @@ test_that("D_conflict column replaces D in the output table", {
   n <- 40; Q <- ar1(n, 0.7)
   y <- backsolve(chol(as.matrix(Q)), rnorm(n)) + rnorm(n)
   pr <- gauss_parts(Q, y, 1)
-  tab <- strain_test(pr, sb_blocks_windows(1:n, 4))$table
+  tab <- strain_test(pr, test_windows(1:n, 4))$table
   expect_true("D_conflict" %in% names(tab))
   expect_false("D" %in% names(tab))
 })

@@ -27,15 +27,13 @@ fit <- inla(y ~ -1 + f(idx, model = "rw1", constr = FALSE),
             control.compute = list(config = TRUE))
 
 parts <- sb_from_inla(fit)
-blocks <- sb_blocks_windows(1:n, width = 4, step = 2)
-
 
 ## =========================================================================
 ## 2. RUN AND PRINT
 ##    print(res) answers: "Is anything wrong, and can the data tell?"
 ## =========================================================================
 
-res <- strain_test(parts, blocks)
+res <- strain_test(parts)              # blocks = NULL -> auto
 res                                    # same as print(res)
 
 
@@ -83,8 +81,7 @@ as.data.frame(res, flagged = TRUE)
 ## SUMMARY
 ##
 ##  INLA fit -> sb_from_inla() -> parts
-##  -> sb_blocks_windows() -> blocks
-##  -> strain_test(parts, blocks) -> res
+##  -> strain_test(parts) -> res               (auto blocks)
 ##  -> print(res)             is anything wrong?
 ##  -> summary(res)           cluster details
 ##  -> as.data.frame(res)     per-block table

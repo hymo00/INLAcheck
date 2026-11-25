@@ -91,6 +91,17 @@ oracle_block_psi <- function(parts, V, k, Si) {
   (Psi + t(Psi)) / 2
 }
 
+## Contiguous windows: test-only replacement for the deleted sb_blocks_windows.
+test_windows <- function(idx, width, step = width) {
+  starts <- seq(1L, length(idx) - width + 1L, by = step)
+  blocks <- lapply(starts, function(s) as.integer(idx[s:(s + width - 1L)]))
+  if (length(blocks) && max(unlist(blocks)) < max(idx)) {
+    tail_idx <- idx[seq(max(unlist(blocks)) - min(idx) + 2L, length(idx))]
+    blocks[[length(blocks)]] <- as.integer(sort(unique(c(blocks[[length(blocks)]], tail_idx))))
+  }
+  blocks
+}
+
 ## Dense log marginal likelihood of y = x + e, x ~ N(0, Qm^{-1}), e ~ N(0, I/tau_e).
 lml_dense <- function(Qm, y, tau_e) {
   S <- solve(Qm) + diag(length(y)) / tau_e
