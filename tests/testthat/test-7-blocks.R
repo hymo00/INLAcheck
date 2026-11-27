@@ -1,7 +1,7 @@
 ## sb_blocks_lgocv: correlation-based block builder.
 
 test_that("sb_blocks_lgocv gives identical blocks for different y", {
-  skip_if_not_installed("INLA")
+  skip_if_no_inla()
   n <- 30; Q <- ar1(n, 0.8, 2)
   set.seed(100); y1 <- backsolve(chol(as.matrix(Q)), rnorm(n)) + rnorm(n)
   set.seed(200); y2 <- backsolve(chol(as.matrix(Q)), rnorm(n)) + rnorm(n)
@@ -14,7 +14,7 @@ test_that("sb_blocks_lgocv gives identical blocks for different y", {
 })
 
 test_that("RW1 with sum-to-zero gives blocks with m = 4, d = 3", {
-  skip_if_not_installed("INLA")
+  skip_if_no_inla()
   n <- 20; Q <- rw1(n, 1); A <- matrix(1, 1, n)
   pr <- gauss_parts(Q, rnorm(n), 1, constr = A)
   pr$contents <- list(tag = "x", start = 1L, length = n)
@@ -26,7 +26,7 @@ test_that("RW1 with sum-to-zero gives blocks with m = 4, d = 3", {
 })
 
 test_that("AR1 gives m = 3 (no constraints)", {
-  skip_if_not_installed("INLA")
+  skip_if_no_inla()
   n <- 20; Q <- ar1(n, 0.7, 1)
   pr <- gauss_parts(Q, rnorm(n), 1)
   pr$contents <- list(tag = "x", start = 1L, length = n)
@@ -49,7 +49,7 @@ test_that("iid partition is reproducible from the seed", {
 })
 
 test_that("tied nodes are always added together", {
-  skip_if_not_installed("INLA")
+  skip_if_no_inla()
   ## 2x2 grid: node 1 connected to 2 and 3 symmetrically
   n <- 4; Q <- Diagonal(n, 3)
   Q[1,2] <- Q[2,1] <- Q[1,3] <- Q[3,1] <- -1

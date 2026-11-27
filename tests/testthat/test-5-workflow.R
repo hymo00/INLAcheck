@@ -1,6 +1,6 @@
 ## End-to-end workflow: diagnose, classify, scale check, extend.
 
-test_that("planted shock: top block, flagged, top BF; extension picks it up", {
+test_that("planted shock: top block flagged, top BF, cluster is refit candidate", {
   set.seed(40)
   n <- 200; Q <- ar1(n, 0.8, 2); x <- backsolve(chol(as.matrix(Q)), rnorm(n))
   x[101:104] <- x[101:104] + c(3, -3, 3, -3)
@@ -13,11 +13,9 @@ test_that("planted shock: top block, flagged, top BF; extension picks it up", {
   g <- sb_gamma(3)
   expect_lt(abs(tab$logBF[top] - log(sum(c(g / (g + 1), 1 / (g + 1)) *
                                          exp(c(tab$logB_minus[top], tab$logB_plus[top]))))), 1e-10)
-  ex <- sb_extend(pr, blocks[top], report_idx = blocks[[top]])
-  expect_gt(ex$P_H1, 0.99)
-  expect_gt(ex$scale_posterior[1, 3], 0.9)
-  expect_lt(abs(ex$alpha[1, "alpha_plus"] - exp(log(1 / (g + 1)) + tab$logB_plus[top] - tab$logBF[top])), 1e-8)
-  expect_lt(sb_extend(pr, blocks[10])$P_H1, 0.9)
+  cl <- res$clusters
+  expect_true(nrow(cl) > 0)
+  expect_true(all(cl$refit_candidate))
 })
 
 withr_options <- function(opts, expr) { old <- options(opts); on.exit(options(old)); expr }
@@ -51,9 +49,7 @@ test_that("hyperparameter integration (K > 1): Mbar, p_spec and BF are correct",
     expect_lt(abs(tab$p_spec - sb_pspec(Mk[kmode], cores[[kmode]]$a, G = G)), 1e-12)
   else
     expect_true(tab$rho2_mode < 0.1)
-  exK <- sb_extend(prK, list(V))
-  expect_lt(abs(sum(exK$weights) - 1), 1e-12)
-  expect_length(exK$edge_mass, 2)
+  expect_true(is.numeric(tab$logBF))
 })
 
 test_that("constrained workflow runs end to end with the conditional pivot", {

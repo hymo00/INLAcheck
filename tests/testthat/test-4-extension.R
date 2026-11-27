@@ -1,4 +1,4 @@
-## v17 Steps 11-13: lift, tilt, handoff -- all against dense brute force.
+## v17 Steps 11-13: lift matrices and cluster identification.
 
 setup_chain <- function() {
   set.seed(30)
@@ -17,59 +17,15 @@ test_that("lift: log|Q(s)| = log|Q| - m log s, and the prior covariance changes 
   expect_lt(max(abs(D[V, V] - (s - 1) * solve(e$Qd[V, V]))), 1e-12)
 })
 
-test_that("conjugate tilt: means, covariances and log B(s) are exact (Gaussian likelihood)", {
-  e <- setup_chain(); V <- 12:17; s <- 2.7
-  Qs <- e$Qd + (1 / s - 1) * GV_dense(e$Qd, V); Ps <- Qs + e$tau_e * diag(e$n)
-  st <- sb_stack(e$pr, list(V), 1); tl <- sb_tilt(st, s)
-  mu_t <- e$pr$mu[[1]] - as.numeric(st$W %*% (tl$Xi %*% st$b))
-  Sg <- solve(as.matrix(e$Q + Diagonal(e$n, e$tau_e))) - st$W %*% tl$Xi %*% t(st$W)
-  expect_lt(max(abs(mu_t - solve(Ps, e$tau_e * e$y))), 1e-12)
-  expect_lt(max(abs(Sg - solve(Ps))), 1e-12)
-  expect_lt(abs(tl$logB - (lml_dense(Qs, e$y, e$tau_e) - lml_dense(e$Qd, e$y, e$tau_e))), 1e-10)
-  cr <- sb_block_core(e$pr, V)
-  expect_lt(abs(tl$logB - sb_logB(s, cr$a, cr$d)), 1e-10)
-})
-
-test_that("joint tilt of two non-adjacent blocks is exact", {
-  e <- setup_chain(); V <- 12:17; V2 <- 3:6; s2 <- c(0.5, 2)
-  Qs2 <- e$Qd + (1 / s2[1] - 1) * GV_dense(e$Qd, V) + (1 / s2[2] - 1) * GV_dense(e$Qd, V2)
-  st <- sb_stack(e$pr, list(V, V2), 1); tl <- sb_tilt(st, s2)
-  expect_lt(abs(tl$logB - (lml_dense(Qs2, e$y, e$tau_e) - lml_dense(e$Qd, e$y, e$tau_e))), 1e-10)
-  mu2 <- e$pr$mu[[1]] - as.numeric(st$W %*% (tl$Xi %*% st$b))
-  expect_lt(max(abs(mu2 - solve(Qs2 + e$tau_e * diag(e$n), e$tau_e * e$y))), 1e-12)
-})
-
-test_that("adjacent blocks are merged before tilting", {
-  e <- setup_chain()
-  ex <- sb_extend(e$pr, list(10:12, 13:15, 25:27))
-  expect_equal(ex$blocks, list(10:15, 25:27))
-})
-
-test_that("handoff: P(H1|Y) formula and extended marginals match dense model average", {
-  e <- setup_chain(); V <- 12:17
-  cr <- sb_block_core(e$pr, V); BF <- exp(sb_logbf_node(cr$a, cr$d, sb_gamma(3))[3])
-  ex <- sb_extend(e$pr, list(V), pi1 = 0.5, report_idx = V)
-  expect_lt(abs(ex$P_H1 - BF / (1 + BF)), 1e-12)
-  expect_lt(max(abs(ex$logB - vapply(ex$atoms, sb_logB, 1, a = cr$a, d = cr$d))), 1e-10)
-  expect_equal(sb_delta_s(ex$logB[3], 0, ex$logB[3])$Delta, 0)
-  g <- sb_gamma(3); atoms <- c(1 / g, 1, g); f <- c(0.5 * g / (g + 1), 0.5, 0.5 / (g + 1))
-  GV <- GV_dense(e$Qd, V); lw <- numeric(0); mu_m <- v_m <- list()
-  for (r in 1:3) {
-    Qr <- e$Qd + (1 / atoms[r] - 1) * GV; Pr <- Qr + e$tau_e * diag(e$n)
-    mr <- solve(Pr, e$tau_e * e$y); Sr <- solve(Pr)
-    lw[r] <- log(f[r]) + lml_dense(Qr, e$y, e$tau_e) - lml_dense(e$Qd, e$y, e$tau_e)
-    mu_m[[r]] <- mr[V]; v_m[[r]] <- diag(Sr)[V]
-  }
-  wr <- exp(lw - logsumexp(lw))
-  mm <- Reduce(`+`, Map(`*`, wr, mu_m))
-  vv <- Reduce(`+`, Map(function(w, v, m) w * (v + m^2), wr, v_m, mu_m)) - mm^2
-  expect_lt(max(abs(ex$marginals$mean_ext - mm)), 1e-10)
-  expect_lt(max(abs(ex$marginals$sd_ext - sqrt(vv))), 1e-10)
+test_that(".sb_lift_matrices decomposition reproduces the lifted precision", {
+  Rs <- rw1(12); G3 <- LGMdiag:::.sb_lift_matrices(Rs, 5:7); tau <- 2; s <- 1.7
+  Gt <- as.matrix(Rs[, 5:7]) %*% solve(as.matrix(Rs[5:7, 5:7]), as.matrix(Rs[5:7, ]))
+  expect_lt(max(abs(as.matrix(tau * (G3$C1 + G3$C2 / s)) -
+                      (tau * as.matrix(Rs) + (1 / s - 1) * tau * Gt))), 1e-12)
 })
 
 test_that("degeneracy: refitting a block's own scale under pi(s) ~ 1/s gives E[S_m(Q/s)] = 0", {
   set.seed(31)
-  ## posterior of s given Q = q0 is inverse-gamma(m/2, q0/2)  (prop:degenerate i)
   res <- vapply(c(1, 6, 40), function(q0) {
     s <- 1 / rgamma(2e6, shape = 6 / 2, rate = q0 / 2)
     mean(sb_score(q0 / s, 6))
@@ -77,19 +33,12 @@ test_that("degeneracy: refitting a block's own scale under pi(s) ~ 1/s gives E[S
   expect_true(all(abs(res) < 0.02))
 })
 
-test_that("generic3 decomposition reproduces the lifted precision", {
-  Rs <- rw1(12); G3 <- sb_generic3(Rs, 5:7); tau <- 2; s <- 1.7
-  Gt <- as.matrix(Rs[, 5:7]) %*% solve(as.matrix(Rs[5:7, 5:7]), as.matrix(Rs[5:7, ]))
-  expect_lt(max(abs(as.matrix(tau * (G3$C1 + G3$C2 / s)) -
-                      (tau * as.matrix(Rs) + (1 / s - 1) * tau * Gt))), 1e-12)
-})
-
 ## ---- constrained (intrinsic) models: the conditional construction ----------
 
 setup_rw1c <- function() {
   set.seed(161026)
   n <- 8L; Q <- 2 * crossprod(diff(Diagonal(n))); Acon <- matrix(1, 1, n)
-  E <- qr.Q(qr(t(Acon)), complete = TRUE)[, 2:n, drop = FALSE]      # basis of {A x = 0}
+  E <- qr.Q(qr(t(Acon)), complete = TRUE)[, 2:n, drop = FALSE]
   te <- 4; y <- sin(seq_len(n) / 2) + rnorm(n) / 4
   P <- as.matrix(Q + Diagonal(n, te))
   Sp <- E %*% solve(crossprod(E, P %*% E)) %*% t(E)
@@ -114,31 +63,56 @@ test_that("conditional pivot: identity covariance, independent of the exterior, 
   expect_lt(max(abs(cr$C - t(F) %*% e$Sp %*% F)), 1e-8)
 })
 
-test_that("conditional lift: tilt exact on the constrained support, exterior law preserved", {
-  e <- setup_rw1c(); V <- 3:5; s <- 2.1
-  T <- sb_pivot_map(e$Q[V, V], V, e$Acon, "conditional")$T; F <- e$Qd[, V] %*% t(T)
-  Qs <- e$Qd + (1 / s - 1) * F %*% t(F)
-  Ss <- e$E %*% solve(crossprod(e$E, Qs %*% e$E) + e$te * diag(e$n - 1)) %*% t(e$E)
-  st <- sb_stack(e$pr, list(V), 1); tl <- sb_tilt(st, s)
-  expect_lt(max(abs(Ss %*% (e$te * e$y) - (e$mu - st$W %*% (tl$Xi %*% st$b)))), 1e-8)
-  expect_lt(max(abs(Ss - (e$Sp - st$W %*% tl$Xi %*% t(st$W)))), 1e-8)
-  Sds <- e$E %*% solve(crossprod(e$E, Qs %*% e$E)) %*% t(e$E)
-  expect_lt(max(abs(e$Sd[-V, -V] - Sds[-V, -V])), 1e-8)
-  ld <- function(M) determinant(crossprod(e$E, M %*% e$E))$modulus
-  expect_lt(abs(ld(Qs) - ld(e$Qd) + 2 * log(s)), 1e-9)
-})
-
-test_that("constrained extension: marginals match a dense computation", {
-  e <- setup_rw1c(); V <- 3:6
-  ex <- sb_extend(e$pr, list(V), report_idx = V)
-  expect_lt(max(abs(ex$marginals$mean_null - e$mu[V])), 1e-8)
-  expect_lt(max(abs(ex$marginals$sd_null - sqrt(diag(e$Sp)[V]))), 1e-8)
-})
-
 test_that("marginal pivot is refused for non-identifying constraints", {
-  Q <- ar1(10); A <- matrix(1, 1, 10)     # proper Q: the constraint is not identifying
+  Q <- ar1(10); A <- matrix(1, 1, 10)
   mu <- numeric(10)
   pr <- sb_fit_parts(list(Q), list(Q + Diagonal(10)), list(mu), 1, constr = A)
-  expect_error(strain_test(pr, list(3:5), pivot = "marginal"), "identifying")
+  expect_error(strain_test(pr, list(3:5), control = sb_control(pivot = "marginal")), "identifying")
   expect_equal(strain_test(pr, list(3:5))$pivot, "conditional")
+})
+
+## ---- cluster identification in strain_test ----------------------------------
+
+test_that("planted shock: cluster flagged as refit candidate", {
+  set.seed(40)
+  n <- 200; Q <- ar1(n, 0.8, 2); x <- backsolve(chol(as.matrix(Q)), rnorm(n))
+  x[101:104] <- x[101:104] + c(3, -3, 3, -3)
+  pr <- gauss_parts(Q, x + rnorm(n) * 0.5, 4)
+  blocks <- test_windows(1:n, 4)
+  res <- strain_test(pr, blocks)
+  expect_true(any(res$table$flagged))
+  cl <- res$clusters
+  expect_true(nrow(cl) > 0)
+  expect_true(all(cl$refit_candidate))
+})
+
+test_that("null example: no flagged clusters", {
+  set.seed(50)
+  n <- 100; Q <- ar1(n, 0.7, 2)
+  x <- backsolve(chol(as.matrix(Q)), rnorm(n))
+  pr <- gauss_parts(Q, x + rnorm(n), 1)
+  blocks <- test_windows(1:n, 4)
+  res <- strain_test(pr, blocks)
+  expect_equal(nrow(res$clusters), 0L)
+})
+
+test_that("per-block diagnostic numbers present in table", {
+  set.seed(40)
+  n <- 200; Q <- ar1(n, 0.8, 2); x <- backsolve(chol(as.matrix(Q)), rnorm(n))
+  x[101:104] <- x[101:104] + c(3, -3, 3, -3)
+  pr <- gauss_parts(Q, x + rnorm(n) * 0.5, 4)
+  blocks <- test_windows(1:n, 4)
+  res <- strain_test(pr, blocks)
+  tab <- res$table
+  expect_true("M" %in% names(tab))
+  expect_true("kappa_hat" %in% names(tab))
+  expect_true("rho2" %in% names(tab))
+  expect_true("p_cert" %in% names(tab))
+  expect_true("logBF" %in% names(tab))
+  expect_true("flagged" %in% names(tab))
+  expect_true("cluster" %in% names(tab))
+  cl <- res$clusters
+  expect_true("refit_candidate" %in% names(cl))
+  expect_true("BF" %in% names(cl))
+  expect_true("kappa_hat" %in% names(cl))
 })

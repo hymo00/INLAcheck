@@ -55,42 +55,68 @@
   pmin(pmax(p, 0), 1)
 }
 
-#' Refit-free diagnostics for every predeclared block
+#' Technical settings for [strain_test()]
 #'
-#' @param parts an `sb_parts` object.
-#' @param blocks `"auto"` for automatic LGOCV blocks, or a list of predeclared
-#'   blocks (integer latent indices; overlap allowed).
-#' @param kappa_design predeclared severity of the reciprocal alternative
-#'   (default 3, so gamma = phi^2). Must not be tuned after seeing the data.
-#' @param pi1 predeclared prior probability of the non-Gaussian component
-#'   (default 0.5).
 #' @param pivot `"auto"` (conditional when constraints exist, marginal
 #'   otherwise), `"marginal"` or `"conditional"`.
-#' @param flag_bf Bayes factor threshold for flagging (default 10).
-#' @param rho2_floor rho2 threshold below which blocks are weakly informed
-#'   and `p_spec` is set to NA (default 0.1).
 #' @param R_spec Monte Carlo draws for non-isotropic spectra (Gaussian
 #'   likelihood only).
 #' @param seed seed for the spectral Monte Carlo (the caller's RNG state is
 #'   restored). `NULL` uses the current stream.
 #' @param Qprior0 optional prior precision at a data-independent theta0
 #'   (passed to [sb_blocks_auto()] when `blocks` is NULL).
+#' @param chunk number of blocks processed per memory chunk.
+#' @return a named list of class `sb_control`.
+#' @export
+sb_control <- function(pivot = c("auto", "marginal", "conditional"),
+                       R_spec = 1e5L, seed = 1L, Qprior0 = NULL,
+                       chunk = 5e4L) {
+  pivot <- match.arg(pivot)
+  stopifnot(is.numeric(R_spec), length(R_spec) == 1L,
+            is.null(seed) || (is.numeric(seed) && length(seed) == 1L),
+            is.null(Qprior0) || inherits(Qprior0, "Matrix") || is.matrix(Qprior0),
+            is.numeric(chunk), length(chunk) == 1L)
+  structure(list(pivot = pivot, R_spec = as.integer(R_spec), seed = seed,
+                 Qprior0 = Qprior0, chunk = as.integer(chunk)),
+            class = "sb_control")
+}
+
+#' Check latent Gaussianity of a fitted INLA model, without refitting
+#'
+#' @param fit an `inla` object fitted with
+#'   `control.compute = list(config = TRUE)`, or an `sb_parts` object.
+#' @param blocks `NULL` (default) builds blocks automatically from each
+#'   component's prior correlation; or a list of integer vectors of latent
+#'   indices (overlap allowed), chosen without looking at the data.
+#'   See [sb_component_index()].
+#' @param kappa_design predeclared severity of the reciprocal alternative
+#'   (default 3, so gamma = phi^2). Must not be tuned after seeing the data.
+#' @param flag_bf Bayes factor threshold for flagging (default 10).
+#' @param rho2_floor rho2 threshold below which blocks are weakly informed
+#'   and `p_spec` is set to NA (default 0.1).
+#' @param control technical settings; see [sb_control()].
 #' @return an object of class `strain_test` with `table` (per block), `nodes`
 #'   (per node), and `clusters` (per cluster).
 #' @export
-strain_test <- function(parts, blocks = NULL, kappa_design = 3, pi1 = 0.5,
-                      pivot = c("auto", "marginal", "conditional"),
-                      flag_bf = 10, rho2_floor = 0.1,
-                      R_spec = 1e5L, seed = 1L,
-                      Qprior0 = NULL) {
-  stopifnot(inherits(parts, "sb_parts"), pi1 > 0, pi1 < 1)
-  pivot <- sb_resolve_pivot(parts, match.arg(pivot))
+strain_test <- function(fit, blocks = NULL, kappa_design = 3,
+                        flag_bf = 10, rho2_floor = 0.1,
+                        control = sb_control()) {
+  if (inherits(fit, "inla")) {
+    if (is.null(fit$misc$configs))
+      stop("refit with control.compute = list(config = TRUE)", call. = FALSE)
+    parts <- sb_from_inla(fit)
+  } else if (inherits(fit, "sb_parts")) {
+    parts <- fit
+  } else {
+    stop("fit must be an 'inla' object or an 'sb_parts' object", call. = FALSE)
+  }
+  pivot <- sb_resolve_pivot(parts, control$pivot)
   spec <- identical(parts$likelihood, "gaussian")
 
   ## Block source
   block_source <- "user"; skipped <- character(0)
   if (is.null(blocks)) {
-    blocks <- sb_blocks_auto(parts, Qprior0 = Qprior0, seed = seed)
+    blocks <- sb_blocks_auto(parts, Qprior0 = control$Qprior0, seed = control$seed)
     block_source <- "auto"
     skipped <- attr(blocks, "skipped") %||% character(0)
   } else {
@@ -110,18 +136,19 @@ strain_test <- function(parts, blocks = NULL, kappa_design = 3, pi1 = 0.5,
     empty_tab <- data.frame(block = integer(0), m = integer(0), size = integer(0),
       boundary = integer(0), M = numeric(0), kappa_hat = numeric(0),
       rho2 = numeric(0), rho2_mode = numeric(0), min_a = numeric(0),
-      p_cert = numeric(0), P_H1 = numeric(0), logBF = numeric(0),
+      p_cert = numeric(0), logBF = numeric(0),
       bf_ok = logical(0), logB_minus = numeric(0), logB_plus = numeric(0),
       D_conflict = numeric(0), n_obs_nodes = integer(0),
       reading = character(0), flagged = logical(0), stringsAsFactors = FALSE)
     return(structure(list(table = empty_tab, blocks = blocks, pivot = pivot,
       M_node = matrix(NA_real_, 0, K), w = w, likelihood = parts$likelihood,
-      kappa_design = kappa_design, gamma = gamma, pi1 = pi1,
+      kappa_design = kappa_design, gamma = gamma,
       flag_bf = flag_bf, rho2_floor = rho2_floor,
       block_source = block_source, skipped = skipped,
       notes = "no blocks could be built", contents = parts$contents),
       class = "strain_test"))
   }
+  R_spec <- control$R_spec; seed <- control$seed
   G_mc <- if (spec) with_seed(seed, matrix(stats::rchisq(max(lengths(blocks)) * R_spec, 1),
                                         max(lengths(blocks))))
   Mk <- rho2k <- lBm <- lBp <- mina <- matrix(NA_real_, N, K)
@@ -178,7 +205,7 @@ strain_test <- function(parts, blocks = NULL, kappa_design = 3, pi1 = 0.5,
     }
 
     ## Per-block computation in chunks to bound memory
-    chunk <- getOption("LGMdiag.chunk", 50000L)
+    chunk <- control$chunk
     for (start in seq(1L, N, by = chunk)) {
       ids <- start:min(N, start + chunk - 1L)
       if (use_identity) {
@@ -226,7 +253,6 @@ strain_test <- function(parts, blocks = NULL, kappa_design = 3, pi1 = 0.5,
                                                         log(1 / (gamma + 1)) + y)),
                              logB_minus, logB_plus), NA_real_)
   BF <- exp(logBF)
-  P_H1 <- ifelse(ok, pi1 * BF / ((1 - pi1) + pi1 * BF), NA_real_)
   adj <- sb_adjacency(parts$Qprior[[kmode]])
   rho2_mode <- rho2k[, kmode]
 
@@ -247,7 +273,6 @@ strain_test <- function(parts, blocks = NULL, kappa_design = 3, pi1 = 0.5,
     M = Mbar, kappa_hat = sb_kappa(Mbar, dims), rho2 = as.numeric(rho2k %*% w),
     rho2_mode = rho2_mode, min_a = apply(mina, 1, min),
     p_cert = .pcert_interp(Mbar, dims),
-    P_H1 = P_H1,
     logBF = logBF, bf_ok = ok, logB_minus = logB_minus, logB_plus = logB_plus,
     D_conflict = D_conflict, n_obs_nodes = n_obs_nodes,
     reading = reading, flagged = flagged,
@@ -267,10 +292,14 @@ strain_test <- function(parts, blocks = NULL, kappa_design = 3, pi1 = 0.5,
     tab$cluster[flagged_idx] <- cl_ids
   }
 
+  ## Cluster table with refit_candidate flag
+  cl_tab <- .build_cluster_table(tab, blocks)
+
   structure(list(table = tab, blocks = blocks, pivot = pivot, M_node = Mk, w = w,
                  likelihood = parts$likelihood, kappa_design = kappa_design,
-                 gamma = gamma, pi1 = pi1,
+                 gamma = gamma,
                  flag_bf = flag_bf, rho2_floor = rho2_floor,
+                 clusters = cl_tab,
                  block_source = block_source, skipped = skipped, notes = notes,
                  contents = parts$contents),
             class = "strain_test")
@@ -328,6 +357,7 @@ strain_test <- function(parts, blocks = NULL, kappa_design = 3, pi1 = 0.5,
     cluster = integer(0), component = character(0), n_blocks = integer(0),
     best_block = integer(0), peak_node = integer(0),
     rho2 = numeric(0), kappa_hat = numeric(0), p_cert = numeric(0), BF = numeric(0),
+    refit_candidate = logical(0),
     stringsAsFactors = FALSE))
   bf_vec <- exp(tab$logBF)
   node_bf <- sb_node_max_bf(blocks, bf_vec, max(unlist(blocks)))
@@ -342,6 +372,7 @@ strain_test <- function(parts, blocks = NULL, kappa_design = 3, pi1 = 0.5,
                n_blocks = length(idx), best_block = best, peak_node = peak,
                rho2 = tab$rho2_mode[best], kappa_hat = tab$kappa_hat[best],
                p_cert = tab$p_cert[best], BF = exp(tab$logBF[best]),
+               refit_candidate = TRUE,
                stringsAsFactors = FALSE)
   })
   do.call(rbind, rows)
@@ -431,10 +462,11 @@ print.strain_test <- function(x, ...) {
   if (n_clusters > 0) {
     show <- cl_tab[seq_len(min(3, n_clusters)), , drop = FALSE]
     for (r in seq_len(nrow(show))) {
-      cat(sprintf("  cluster %d: nodes %s, BF = %.1f, kappa_hat = %.3f\n",
+      cat(sprintf("  cluster %d: nodes %s, BF = %.1f, kappa_hat = %.3f -> refit candidate\n",
                   show$cluster[r], show$nodes[r], show$BF[r], show$kappa_hat[r]))
     }
     if (n_clusters > 3) cat(sprintf("  ... and %d more (see summary)\n", n_clusters - 3))
+    cat("Refit candidates: use sb_refit(fit, res). Clusters are chosen after flagging; the refit is model building, not a test.\n")
   }
 
   if (length(x$skipped)) {
@@ -451,12 +483,14 @@ print.strain_test <- function(x, ...) {
 
 #' @exportS3Method base::summary
 summary.strain_test <- function(object, ...) {
-  cl_tab <- .build_cluster_table(object$table, object$blocks)
+  cl_tab <- object$clusters
   if (!nrow(cl_tab)) {
     cat("No flagged clusters.\n")
   } else {
     show_cols <- intersect(c("cluster", "component", "nodes", "n_blocks",
-                             "BF", "rho2", "kappa_hat", "p_cert"), names(cl_tab))
+                             "BF", "rho2", "kappa_hat", "p_cert",
+                             "refit_candidate"),
+                           names(cl_tab))
     print(cl_tab[, show_cols, drop = FALSE], row.names = FALSE)
   }
   cat("\nReadings:\n")

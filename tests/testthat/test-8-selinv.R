@@ -294,14 +294,50 @@ test_that("chunked processing gives identical results", {
   y <- backsolve(chol(as.matrix(Q)), rnorm(n)) + rnorm(n)
   pr <- gauss_parts(Q, y, 1)
   bl <- test_windows(1:n, 4, step = 2)
-  old <- options(LGMdiag.chunk = 1e9L)
-  on.exit(options(old))
-  res_big <- strain_test(pr, bl)
-  options(LGMdiag.chunk = 7L)
-  res_small <- strain_test(pr, bl)
+  res_big   <- strain_test(pr, bl, control = sb_control(chunk = 1e9L))
+  res_small <- strain_test(pr, bl, control = sb_control(chunk = 7L))
   expect_lt(max(abs(res_big$table$M - res_small$table$M)), 1e-12)
   expect_lt(max(abs(res_big$table$logBF - res_small$table$logBF), na.rm = TRUE), 1e-12)
   expect_lt(max(abs(res_big$table$rho2 - res_small$table$rho2)), 1e-12)
   expect_lt(max(abs(res_big$table$p_cert - res_small$table$p_cert)), 1e-12)
   expect_identical(res_big$table$flagged, res_small$table$flagged)
+})
+
+## ---- strain_test interface ---------------------------------------------------
+
+test_that("sb_parts input still works", {
+  set.seed(91)
+  n <- 20; Q <- ar1(n, 0.7, 2)
+  y <- backsolve(chol(as.matrix(Q)), rnorm(n)) + rnorm(n)
+  pr <- gauss_parts(Q, y, 1)
+  res <- strain_test(pr, test_windows(1:n, 4))
+  expect_s3_class(res, "strain_test")
+  expect_gt(nrow(res$table), 0)
+})
+
+test_that("non-inla non-sb_parts input gives a clear error", {
+  expect_error(strain_test(list(a = 1)), "inla.*sb_parts")
+})
+
+test_that("blocks = NULL and blocks = sb_blocks_auto(parts) give identical results", {
+  set.seed(92)
+  n <- 40; Q <- ar1(n, 0.7, 2)
+  y <- backsolve(chol(as.matrix(Q)), rnorm(n)) + rnorm(n)
+  pr <- gauss_parts(Q, y, 1)
+  pr$contents <- data.frame(tag = "x", start = 1L, length = n, stringsAsFactors = FALSE)
+  res_null <- strain_test(pr)
+  res_auto <- strain_test(pr, blocks = sb_blocks_auto(pr))
+  expect_equal(res_null$table$M, res_auto$table$M, tolerance = 1e-12)
+  expect_equal(res_null$table$logBF, res_auto$table$logBF, tolerance = 1e-12)
+  expect_equal(res_null$table$rho2, res_auto$table$rho2, tolerance = 1e-12)
+})
+
+test_that("P_H1 is not in strain_test output", {
+  set.seed(93)
+  n <- 20; Q <- ar1(n, 0.7, 2)
+  y <- backsolve(chol(as.matrix(Q)), rnorm(n)) + rnorm(n)
+  pr <- gauss_parts(Q, y, 1)
+  res <- strain_test(pr, test_windows(1:n, 4))
+  expect_null(res$pi1)
+  expect_false("P_H1" %in% names(res$table))
 })

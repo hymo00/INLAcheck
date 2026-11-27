@@ -39,7 +39,8 @@ max(abs(t(F) %*% solve(Qd) %*% F - diag(m)))
 ## STEP 2 (v17 Step 3, eq:Mk). M = E[S_m(||X||^2) | y] in closed form vs simulation.
 M <- ht$sb_M_node(cr$a, cr$d)        # -> score.R
 Xs <- b_hand + t(chol(C_hand)) %*% matrix(rnorm(m * 2e5), m)
-c(closed_form = M, monte_carlo = mean(ht$sb_score(colSums(Xs^2), m)))
+sb_score <- function(q, m) 0.25 * (q^2 - 2 * (m + 2) * q + m * (m + 2))
+c(closed_form = M, monte_carlo = mean(sb_score(colSums(Xs^2), m)))
 ## Exercise: derive eq:Mk from E Q = tr C + ||b||^2, Var Q = 2 tr C^2 + 4 b'Cb.
 
 ## ---------------------------------------------------------------------------
@@ -58,29 +59,25 @@ c(closed_form = lb[3], monte_carlo = log(mean(g / (g + 1) * hs(1 / g) + 1 / (g +
 
 ## ---------------------------------------------------------------------------
 ## STEP 5 (v17 Steps 4-5). Two calibrations of the same M.
-sb_pcert(M, m)                       # any likelihood, conservative   -> calibration.R
-sb_pspec(M, cr$a)                    # Gaussian likelihood, fixed theta, exact
+ht$sb_pcert(M, m)                     # any likelihood, conservative   -> calibration.R
+ht$sb_pspec(M, cr$a)                 # Gaussian likelihood, fixed theta, exact
 
 ## ---------------------------------------------------------------------------
 ## STEP 6. The whole table: Steps 1-5 for every block, averaged over nodes.
 blocks <- lapply(seq(1, n - 3, by = 4), function(s) s:(s + 3L))  # manual windows
-res <- strain_test(parts, blocks)      # -> diagnose.R
+res <- strain_test(parts, blocks)                                # -> diagnose.R
 print(res)
 as.data.frame(res, flagged = TRUE)                         # flagged blocks
 summary(res)                                               # cluster details
 
 ## ---------------------------------------------------------------------------
-## STEP 7 (v17 Steps 11-13). The extension. First the lift by hand:
+## STEP 7 (v17 Steps 11-13). The lift-matrix decomposition:
+## .sb_lift_matrices(R, V) splits R into C1 = R - G and C2 = G, so
+## Q(tau, s) = tau [ C1 + s^{-1} C2 ].  Used by sb_refit().
+R <- Q / tau  # structure matrix
+G3 <- ht$.sb_lift_matrices(R, V)
 s <- g
-Qs <- Qd + (1 / s - 1) * F %*% t(F)                       # eq:Qs
-round(max(abs((solve(Qs) - solve(Qd))[-V, ])), 12)        # prior changes only on V x V
-## then the conjugate tilt (prop:tilt) against a dense refit at scale s:
-st <- ht$sb_stack(parts, list(V), 1); tl <- ht$sb_tilt(st, s)
-mu_s <- mu - as.numeric(st$W %*% (tl$Xi %*% st$b))
-max(abs(mu_s - solve(Qs + tau_e * diag(n), tau_e * y)))   # ~1e-15
-## and the full handoff:
-ex <- sb_extend(parts, list(V), report_idx = V)
-print(ex)                                                 # -> extension.R
-## Delta_s (eq:Delta): refit at ex$refit_config, then
-## sb_delta_s(logml_refit, logml_null, ex$logB[ex$refit_config])
+Qs_lift <- tau * (G3$C1 + G3$C2 / s)
+Qs_dense <- Qd + (1 / s - 1) * Qd[, V] %*% solve(Qd[V, V], Qd[V, ])
+max(abs(as.matrix(Qs_lift) - Qs_dense))   # ~1e-12
 

@@ -13,10 +13,6 @@
 ##   kappa_hat = 12 M / {m(m+2)}         attenuated severity
 ##   rho2      = (2 p4 + p2^2) / {m(m+2)},  p_r = sum a^r
 
-#' The radial score S_m(q).
-#' @noRd
-sb_score <- function(q, m) 0.25 * (q^2 - 2 * (m + 2) * q + m * (m + 2))
-
 #' Posterior mean of the score at one node, from the eigen-quantities.
 #' @param a eigenvalues of A = I - C.
 #' @param d U'b.
@@ -84,15 +80,7 @@ sb_stoploss <- function(t, m) {
   max(out, 0)
 }
 
-#' Universal conservative certificate p_cert(M)
-#'
-#' Valid for every observation likelihood at the exact-posterior level, and
-#' for the hyperparameter-integrated statistic. Conservative for weakly
-#' informed blocks.
-#' @param M observed posterior mean of the score.
-#' @param m pivot dimension.
-#' @return the p-value.
-#' @export
+#' @noRd
 sb_pcert <- function(M, m) {
   if (!is.finite(M) || M <= 0) return(1)
   lo <- -(m + 2) / 2                            # S_m >= lo almost surely
@@ -105,17 +93,7 @@ sb_pcert <- function(M, m) {
 
 ## ---- Gaussian-likelihood spectral law ------------------------------------
 
-#' Fixed-theta spectral p-value p_spec(M; a)
-#'
-#' Exact only for a Gaussian likelihood at fixed hyperparameters. Isotropic
-#' spectra use the closed form \eqn{P(|W - K| \ge \sqrt{4M/a^2 + 2K})},
-#' \eqn{W \sim \chi^2_m}; otherwise Monte Carlo over the \eqn{g_j}.
-#' @param M observed nodewise statistic.
-#' @param a spectrum (eigenvalues of \eqn{A = I - C}) at that node.
-#' @param G optional m x R matrix of \eqn{\chi^2_1} draws (common random numbers).
-#' @param R number of draws when `G` is not supplied.
-#' @return the p-value.
-#' @export
+#' @noRd
 sb_pspec <- function(M, a, G = NULL, R = 1e5L) {
   m <- length(a); a <- pmax(a, 0)
   if (max(a) <= 0) return(if (M > 0) 0 else 1)     # uninformed: M = 0 a.s.

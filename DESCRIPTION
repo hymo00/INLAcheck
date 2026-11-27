@@ -20,7 +20,7 @@ Description: Diagnostics for latent Gaussian models fitted with INLA or any
 License: MIT + file LICENSE
 Encoding: UTF-8
 Depends: R (>= 4.0)
-Imports: Matrix, methods, stats, utils
+Imports: Matrix, methods, stats
 Suggests: INLA, testthat (>= 3.0.0)
 Config/testthat/edition: 3
 Additional_repositories: https://inla.r-inla-download.org/R/stable

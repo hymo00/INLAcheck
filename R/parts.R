@@ -154,21 +154,6 @@ sym_isqrt <- function(A, tol = 1e-10) {
   ev$vectors %*% (t(ev$vectors) / sqrt(d))
 }
 
-#' Symmetric square root of a small PSD matrix.
-#' @noRd
-sym_sqrt <- function(A) {
-  A <- (A + t(A)) / 2
-  ev <- eigen(A, symmetric = TRUE)
-  ev$vectors %*% (sqrt(pmax(ev$values, 0)) * t(ev$vectors))
-}
-
-#' Moore-Penrose inverse of a small symmetric PSD matrix.
-#' @noRd
-sym_ginv <- function(S) {
-  e <- eigen((S + t(S)) / 2, symmetric = TRUE)
-  keep <- e$values > 1e-12 * max(e$values)
-  e$vectors[, keep, drop = FALSE] %*% (t(e$vectors[, keep, drop = FALSE]) / e$values[keep])
-}
 
 #' Evaluate `expr` with a fixed seed, then restore the caller's RNG state.
 #' Used so that Monte Carlo p-values are reproducible without touching the

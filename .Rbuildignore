@@ -1,3 +1,9 @@
 ^\.gitignore$
 ^.*\.Rproj$
 ^\.Rproj\.user$
+^scratch$
+^CLAUDE\.md$
+\.tex$
+\.pdf$
+^\.Rhistory$
+^before_snapshot\.rds$

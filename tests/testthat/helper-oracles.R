@@ -4,6 +4,23 @@
 
 rel <- function(a, b) abs(a - b) / max(1, abs(b))
 
+## Skip a test unless INLA is installed and its binary works.
+.inla_ok <- new.env(parent = emptyenv())
+skip_if_no_inla <- function() {
+  if (is.null(.inla_ok$val)) {
+    .inla_ok$val <- tryCatch({
+      requireNamespace("INLA", quietly = TRUE) &&
+        is.finite(INLA::inla(y ~ 1,
+                              data = data.frame(y = c(0.1, -0.2, 0.3)),
+                              control.compute = list(config = TRUE))$mlik[1])
+    }, error = function(e) FALSE)
+  }
+  if (!.inla_ok$val) testthat::skip("INLA not available or binary not working")
+}
+
+## The radial score S_m(q) -- moved from inference.R to test-only.
+sb_score <- function(q, m) 0.25 * (q^2 - 2 * (m + 2) * q + m * (m + 2))
+
 rw1 <- function(n, tau = 1) { D <- diff(Diagonal(n)); tau * crossprod(D) }
 ar1 <- function(n, phi = 0.7, tau = 1) {
   Q <- Matrix(0, n, n); diag(Q) <- c(1, rep(1 + phi^2, n - 2), 1)

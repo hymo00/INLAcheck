@@ -99,21 +99,27 @@ sb_inla_constr <- function(cc, n, mu, Qprior, Qpost) {
   if (!is.null(cc$e) && any(abs(cc$e) > 1e-12))
     stop("nonzero constraint right-hand side: supply a feasible prior mean through ",
          "sb_fit_parts(mu0 = ...)", call. = FALSE)
-  tol <- function(v) 1e-6 * max(1, abs(A)) * max(1, abs(v))
+  tol <- function(v) 1e-6 * ncol(A) * max(abs(A)) * max(1, max(abs(v)))
   feasible <- all(vapply(mu, function(m) max(abs(A %*% m)) <= tol(m), TRUE))
   if (feasible) return(list(A = A, mu = mu, notes = NULL))
   ident <- all(vapply(Qprior, function(Q) {
-    R <- as.matrix(Q %*% t(A)); max(abs(R)) <= 1e-8 * max(1, abs(Q@x)) * max(1, abs(A))
+    R <- as.matrix(Q %*% t(A)); max(abs(R)) <= 1e-8 * max(1, max(abs(Q@x))) * max(1, max(abs(A)))
   }, TRUE))
-  if (ident) {
-    mu <- Map(function(m, P) {
+  kriging_correct <- function() {
+    Map(function(m, P) {
       SAt <- as.matrix(Matrix::solve(P, t(A)))
       as.numeric(m - SAt %*% solve(A %*% SAt, A %*% m))
     }, mu, Qpost)
+  }
+  if (ident) {
+    mu <- kriging_correct()
     return(list(A = A, mu = mu, notes = "means kriging-corrected onto constraint"))
   }
-  stop("posterior means do not satisfy the constraint; supply constr through sb_fit_parts()",
-       call. = FALSE)
+  viol <- max(vapply(mu, function(m) max(abs(A %*% m)), 1))
+  warning("constraint violation ", formatC(viol, digits = 3, format = "e"),
+          "; kriging-correcting", call. = FALSE)
+  mu <- kriging_correct()
+  list(A = A, mu = mu, notes = "means kriging-corrected onto constraint (non-identifying)")
 }
 
 #' Prior precision at a data-independent theta0

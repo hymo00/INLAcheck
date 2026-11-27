@@ -16,9 +16,7 @@ sb_boundary <- function(adj, V) setdiff(unique(unlist(adj[V], use.names = FALSE)
 #' Validate a block family.
 #'
 #' Checks index range, size, admissibility at every hyperparameter node
-#' (conditional pivot), that no block straddles two latent components or
-#' equals a whole component, and that each block has at least one free
-#' direction under constraints.
+#' (conditional pivot)
 #' @noRd
 sb_validate_blocks <- function(blocks, parts, max_size = 50L) {
   n <- parts$n
@@ -56,21 +54,6 @@ sb_validate_blocks <- function(blocks, parts, max_size = 50L) {
     .lgmdiag_env$block_msg_shown <- TRUE
   }
   list(ok = !length(problems), problems = problems, notes = notes)
-}
-
-#' Merge blocks that overlap or are adjacent (Q_{V1 V2} != 0) into their
-#' unions. Required by the extension: the product of tilts is only a proper
-#' Gaussian for non-adjacent blocks.
-#' @noRd
-sb_merge_adjacent <- function(blocks, Q) {
-  L <- length(blocks); if (L <= 1) return(blocks)
-  comp <- seq_len(L)
-  for (i in 1:(L - 1)) for (j in (i + 1):L) {
-    Vi <- blocks[[i]]; Vj <- blocks[[j]]
-    if (length(intersect(Vi, Vj)) || any(as.matrix(Q[Vi, Vj, drop = FALSE]) != 0))
-      comp[comp == comp[j]] <- comp[i]
-  }
-  unname(lapply(split(blocks, comp), function(bl) sort(unique(unlist(bl)))))
 }
 
 ## ---- latent components (needs parts$contents, set by sb_from_inla) -------

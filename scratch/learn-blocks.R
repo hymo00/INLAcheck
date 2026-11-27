@@ -146,34 +146,7 @@ cat("  problems:", val_whole$problems, "\n\n")
 
 
 ## =========================================================================
-##  STEP 5: Merging adjacent blocks
-##
-##  The extension's conjugate tilt requires non-adjacent blocks.
-##  sb_merge_adjacent fuses overlapping or Q-adjacent blocks.
-## =========================================================================
-
-cat("=== STEP 5: Merging adjacent blocks ===\n\n")
-
-b1 <- sp_idx[1:4]
-b2 <- sp_idx[3:6]    # overlaps with b1
-b3 <- sp_idx[10:13]  # far away
-blocks_to_merge <- list(b1, b2, b3)
-
-cat("Before merge:\n")
-for (i in seq_along(blocks_to_merge)) {
-  cat(sprintf("  block %d: {%s}\n", i, paste(blocks_to_merge[[i]], collapse = ", ")))
-}
-
-merged <- LGMdiag:::sb_merge_adjacent(blocks_to_merge, Q)
-cat("\nAfter merge:\n")
-for (i in seq_along(merged)) {
-  cat(sprintf("  block %d: {%s}\n", i, paste(merged[[i]], collapse = ", ")))
-}
-cat("  (blocks 1 and 2 overlapped, so they were fused)\n\n")
-
-
-## =========================================================================
-##  STEP 6: The standard workflow
+##  STEP 5: The standard workflow
 ##
 ##  strain_test() with blocks = NULL (default) calls sb_blocks_auto.
 ##  Pass a list of blocks to use your own.

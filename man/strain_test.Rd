@@ -2,54 +2,40 @@
 % Please edit documentation in R/diagnose.R
 \name{strain_test}
 \alias{strain_test}
-\title{Refit-free diagnostics for every predeclared block}
+\title{Check latent Gaussianity of a fitted INLA model, without refitting}
 \usage{
 strain_test(
-  parts,
+  fit,
   blocks = NULL,
   kappa_design = 3,
-  pi1 = 0.5,
-  pivot = c("auto", "marginal", "conditional"),
   flag_bf = 10,
   rho2_floor = 0.1,
-  R_spec = 100000L,
-  seed = 1L,
-  Qprior0 = NULL
+  control = sb_control()
 )
 }
 \arguments{
-\item{parts}{an \code{sb_parts} object.}
+\item{fit}{an \code{inla} object fitted with
+\code{control.compute = list(config = TRUE)}, or an \code{sb_parts} object.}
 
-\item{blocks}{\code{"auto"} for automatic LGOCV blocks, or a list of predeclared
-blocks (integer latent indices; overlap allowed).}
+\item{blocks}{\code{NULL} (default) builds blocks automatically from each
+component's prior correlation; or a list of integer vectors of latent
+indices (overlap allowed), chosen without looking at the data.
+See \code{\link[=sb_component_index]{sb_component_index()}}.}
 
 \item{kappa_design}{predeclared severity of the reciprocal alternative
 (default 3, so gamma = phi^2). Must not be tuned after seeing the data.}
-
-\item{pi1}{predeclared prior probability of the non-Gaussian component
-(default 0.5).}
-
-\item{pivot}{\code{"auto"} (conditional when constraints exist, marginal
-otherwise), \code{"marginal"} or \code{"conditional"}.}
 
 \item{flag_bf}{Bayes factor threshold for flagging (default 10).}
 
 \item{rho2_floor}{rho2 threshold below which blocks are weakly informed
 and \code{p_spec} is set to NA (default 0.1).}
 
-\item{R_spec}{Monte Carlo draws for non-isotropic spectra (Gaussian
-likelihood only).}
-
-\item{seed}{seed for the spectral Monte Carlo (the caller's RNG state is
-restored). \code{NULL} uses the current stream.}
-
-\item{Qprior0}{optional prior precision at a data-independent theta0
-(passed to \code{\link[=sb_blocks_auto]{sb_blocks_auto()}} when \code{blocks} is NULL).}
+\item{control}{technical settings; see \code{\link[=sb_control]{sb_control()}}.}
 }
 \value{
 an object of class \code{strain_test} with \code{table} (per block), \code{nodes}
 (per node), and \code{clusters} (per cluster).
 }
 \description{
-Refit-free diagnostics for every predeclared block
+Check latent Gaussianity of a fitted INLA model, without refitting
 }

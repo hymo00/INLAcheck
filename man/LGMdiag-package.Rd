@@ -6,21 +6,24 @@
 \alias{LGMdiag-package}
 \title{LGMdiag: diagnostics for latent Gaussian models}
 \description{
-Version 1 provides one diagnostic, the refit-free check of latent
-Gaussianity in \code{\link[=strain_test]{strain_test()}}. Reading order:
+Provides a refit-free check of latent Gaussianity and a scale refit for
+flagged clusters. Three-call workflow:
+}
+\details{
+\if{html}{\out{<div class="sourceCode">}}\preformatted{res  <- strain_test(fit)      # flags, BF, rho2, clusters
+fit2 <- sb_refit(fit, res)    # INLA refit with per-cluster scale
+strain_test(fit2)             # re-diagnose
+}\if{html}{\out{</div>}}
+
+Reading order:
 \enumerate{
 \item \code{parts.R}       the fit object: prior/posterior precisions, means, weights, helpers
 \item \code{pivot.R}       block -> whitened pivot -> posterior (b, C) -> (a, d)
 \item \code{inference.R}   M, kappa_hat, rho2, p_cert, p_spec, log B(s), BF from (a, d)
 \item \code{diagnose.R}    loop over nodes and blocks; reporting
-\item \code{extension.R}   lift, tilt, handoff
+\item \code{extension.R}   lift-matrix builder for the scale refit
 \item \code{blocks.R}, \code{inla.R} block families and the INLA glue
 }
-}
-\details{
-Workflow: \code{\link[=sb_from_inla]{sb_from_inla()}} -> \code{\link[=strain_test]{strain_test()}} ->
-print / summary / as.data.frame / \code{\link[=sb_nodes]{sb_nodes()}} ->
-\code{\link[=sb_extend_clusters]{sb_extend_clusters()}} -> \code{\link[=sb_delta_s]{sb_delta_s()}}.
 }
 \author{
 \strong{Maintainer}: Mohammad Alhyari \email{hiari721@gmail.com}
