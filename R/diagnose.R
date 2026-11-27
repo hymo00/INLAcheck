@@ -292,7 +292,7 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
     tab$cluster[flagged_idx] <- cl_ids
   }
 
-  ## Cluster table with refit_candidate flag
+  ## Cluster table
   cl_tab <- .build_cluster_table(tab, blocks)
 
   structure(list(table = tab, blocks = blocks, pivot = pivot, M_node = Mk, w = w,
@@ -357,7 +357,6 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
     cluster = integer(0), component = character(0), n_blocks = integer(0),
     best_block = integer(0), peak_node = integer(0),
     rho2 = numeric(0), kappa_hat = numeric(0), p_cert = numeric(0), BF = numeric(0),
-    refit_candidate = logical(0),
     stringsAsFactors = FALSE))
   bf_vec <- exp(tab$logBF)
   node_bf <- sb_node_max_bf(blocks, bf_vec, max(unlist(blocks)))
@@ -372,7 +371,6 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
                n_blocks = length(idx), best_block = best, peak_node = peak,
                rho2 = tab$rho2_mode[best], kappa_hat = tab$kappa_hat[best],
                p_cert = tab$p_cert[best], BF = exp(tab$logBF[best]),
-               refit_candidate = TRUE,
                stringsAsFactors = FALSE)
   })
   do.call(rbind, rows)
@@ -462,16 +460,17 @@ print.strain_test <- function(x, ...) {
   if (n_clusters > 0) {
     show <- cl_tab[seq_len(min(3, n_clusters)), , drop = FALSE]
     for (r in seq_len(nrow(show))) {
-      cat(sprintf("  cluster %d: nodes %s, BF = %.1f, kappa_hat = %.3f -> refit candidate\n",
+      cat(sprintf("  cluster %d: nodes %s, BF = %.1f, kappa_hat = %.3f\n",
                   show$cluster[r], show$nodes[r], show$BF[r], show$kappa_hat[r]))
     }
     if (n_clusters > 3) cat(sprintf("  ... and %d more (see summary)\n", n_clusters - 3))
-    cat("Refit candidates: use sb_refit(fit, res). Clusters are chosen after flagging; the refit is model building, not a test.\n")
+    cat("Flagged clusters: see sb_lift() and scratch/example-refit.R.\n")
+    cat("Clusters are chosen after flagging; any refit is model building, not a test.\n")
   }
 
   if (length(x$skipped)) {
-    cat(sprintf("Skipped: %s\n",
-                paste(sprintf("%s (%s)", names(x$skipped), x$skipped), collapse = ", ")))
+    for (i in seq_along(x$skipped))
+      cat(sprintf("  %s not assessed: %s\n", names(x$skipped)[i], x$skipped[i]))
   }
 
   n_bf_fail <- sum(!tab$bf_ok, na.rm = TRUE)
@@ -488,8 +487,7 @@ summary.strain_test <- function(object, ...) {
     cat("No flagged clusters.\n")
   } else {
     show_cols <- intersect(c("cluster", "component", "nodes", "n_blocks",
-                             "BF", "rho2", "kappa_hat", "p_cert",
-                             "refit_candidate"),
+                             "BF", "rho2", "kappa_hat", "p_cert"),
                            names(cl_tab))
     print(cl_tab[, show_cols, drop = FALSE], row.names = FALSE)
   }

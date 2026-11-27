@@ -1,6 +1,6 @@
 ## End-to-end workflow: diagnose, classify, scale check, extend.
 
-test_that("planted shock: top block flagged, top BF, cluster is refit candidate", {
+test_that("planted shock: top block flagged, top BF, cluster flagged", {
   set.seed(40)
   n <- 200; Q <- ar1(n, 0.8, 2); x <- backsolve(chol(as.matrix(Q)), rnorm(n))
   x[101:104] <- x[101:104] + c(3, -3, 3, -3)
@@ -15,7 +15,6 @@ test_that("planted shock: top block flagged, top BF, cluster is refit candidate"
                                          exp(c(tab$logB_minus[top], tab$logB_plus[top]))))), 1e-10)
   cl <- res$clusters
   expect_true(nrow(cl) > 0)
-  expect_true(all(cl$refit_candidate))
 })
 
 withr_options <- function(opts, expr) { old <- options(opts); on.exit(options(old)); expr }

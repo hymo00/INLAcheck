@@ -73,7 +73,7 @@ summary(res)                                               # cluster details
 ## ---------------------------------------------------------------------------
 ## STEP 7 (v17 Steps 11-13). The lift-matrix decomposition:
 ## .sb_lift_matrices(R, V) splits R into C1 = R - G and C2 = G, so
-## Q(tau, s) = tau [ C1 + s^{-1} C2 ].  Used by sb_refit().
+## Q(tau, s) = tau [ C1 + s^{-1} C2 ].  See sb_lift().
 R <- Q / tau  # structure matrix
 G3 <- ht$.sb_lift_matrices(R, V)
 s <- g

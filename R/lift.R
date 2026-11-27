@@ -1,0 +1,87 @@
+## lift.R -- sb_lift(): lift-matrix decomposition for a flagged cluster.
+##
+## Q(tau, s) = tau [ (R - G) + s^{-1} G ]
+## G is the conditional pivot's contribution; at s = 1, Q = tau R (no change).
+
+.sb_extract_R <- function(fit, tag, parts) {
+  ct <- parts$contents; j <- which(ct$tag == tag)
+  if (length(j) != 1L) stop("component '", tag, "' not found", call. = FALSE)
+  idx <- seq.int(ct$start[j], length.out = ct$length[j])
+  cfg <- fit$misc$configs$config
+  if (length(cfg) < 2L) stop("need >= 2 configurations", call. = FALSE)
+
+  ti <- match(paste0("Precision for ", tag), rownames(fit$summary.hyperpar))
+  if (is.na(ti))
+    stop("'Precision for ", tag, "' not found in summary.hyperpar; ",
+         "only components with prior tau * R are supported", call. = FALSE)
+  get_tau <- function(k) exp(cfg[[k]]$theta[ti])
+
+  R1 <- sb_inla_sym(cfg[[1]]$Qprior)[idx, idx] / get_tau(1)
+  R2 <- sb_inla_sym(cfg[[2]]$Qprior)[idx, idx] / get_tau(2)
+  off1 <- R1; Matrix::diag(off1) <- 0; off1 <- Matrix::drop0(off1)
+  off2 <- R2; Matrix::diag(off2) <- 0; off2 <- Matrix::drop0(off2)
+  d <- Matrix::drop0(off1 - off2)
+  if (length(d@x) && max(abs(d@x)) > 1e-8 * max(1, max(abs(off1@x))))
+    stop("'", tag, "' is not scale-only", call. = FALSE)
+  d1 <- Matrix::diag(R1); d2 <- Matrix::diag(R2)
+  if (diff(range(d1 - d2)) < 1e-8 * max(abs(d1))) Matrix::diag(R1) <- (d1 + d2) / 2
+  Matrix::forceSymmetric(R1)
+}
+
+.sb_lift_matrices <- function(R, V, constr = NULL) {
+  T <- sb_pivot_map(R[V, V, drop = FALSE], V, constr, "conditional")$T
+  RcV <- R[, V, drop = FALSE]
+  Gt <- Matrix::forceSymmetric(methods::as(RcV %*% crossprod(T) %*% Matrix::t(RcV), "CsparseMatrix"))
+  list(C1 = Matrix::drop0(R - Gt, tol = 1e-12), C2 = Matrix::drop0(Gt, tol = 1e-12))
+}
+
+#' Lift-matrix decomposition for a flagged cluster
+#'
+#' Given a scale \eqn{s} on the cluster's nodes, the component's prior precision
+#' becomes \eqn{\tau (C_1 + C_2 / s)}, which can be fitted in INLA with
+#' `model = "generic3"`. Only components whose prior has the form
+#' \eqn{\tau R} are supported; others produce an error. See the worked example
+#' in `scratch/example-refit.R`.
+#'
+#' @param fit an `inla` object with `control.compute = list(config = TRUE)`.
+#' @param res a [strain_test()] result with at least one flagged cluster.
+#' @param cluster a cluster id from `res$clusters`. Default: highest-BF
+#'   flagged cluster.
+#' @return a list with `component`, `nodes` (latent-index), `nodes_local`
+#'   (index within the component), `C1` (\eqn{R - G}), `C2` (\eqn{G}),
+#'   and `constr` (the component's constraint rows, or `NULL`).
+#' @export
+sb_lift <- function(fit, res, cluster = NULL) {
+  stopifnot(inherits(fit, "inla"), inherits(res, "strain_test"))
+  if (is.null(fit$misc$configs))
+    stop("refit with control.compute = list(config = TRUE)", call. = FALSE)
+  parts <- sb_from_inla(fit)
+  cl <- res$clusters
+  if (!nrow(cl)) stop("no flagged clusters", call. = FALSE)
+
+  if (is.null(cluster)) cluster <- cl$cluster[which.max(cl$BF)]
+  row <- which(cl$cluster == cluster)
+  if (!length(row)) stop("cluster ", cluster, " not found", call. = FALSE)
+  ctag <- cl$component[row]
+
+  tab <- res$table
+  blk_idx <- which(tab$cluster == cluster)
+  V <- sort(unique(unlist(res$blocks[blk_idx])))
+
+  ct <- parts$contents; j <- which(ct$tag == ctag)
+  cs <- ct$start[j]
+  V_local <- V - (cs - 1L)
+
+  R <- .sb_extract_R(fit, ctag, parts)
+  comp_idx <- seq.int(cs, length.out = ct$length[j])
+  constr <- NULL
+  if (!is.null(parts$constr)) {
+    Ac <- parts$constr[, comp_idx, drop = FALSE]
+    keep <- rowSums(Ac != 0) > 0
+    if (any(keep)) constr <- Ac[keep, , drop = FALSE]
+  }
+
+  lm <- .sb_lift_matrices(R, V_local, constr)
+  list(component = ctag, nodes = V, nodes_local = V_local,
+       C1 = lm$C1, C2 = lm$C2, constr = constr)
+}

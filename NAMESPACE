@@ -9,12 +9,11 @@ export(sb_component_index)
 export(sb_control)
 export(sb_fit_parts)
 export(sb_from_inla)
+export(sb_lift)
 export(sb_nodes)
-export(sb_refit)
 export(strain_test)
 import(Matrix)
 importFrom(methods,
   as,
   new
 )
-importFrom(stats,setNames)

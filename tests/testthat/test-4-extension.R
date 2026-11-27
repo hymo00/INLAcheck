@@ -73,7 +73,7 @@ test_that("marginal pivot is refused for non-identifying constraints", {
 
 ## ---- cluster identification in strain_test ----------------------------------
 
-test_that("planted shock: cluster flagged as refit candidate", {
+test_that("planted shock: cluster flagged", {
   set.seed(40)
   n <- 200; Q <- ar1(n, 0.8, 2); x <- backsolve(chol(as.matrix(Q)), rnorm(n))
   x[101:104] <- x[101:104] + c(3, -3, 3, -3)
@@ -83,7 +83,6 @@ test_that("planted shock: cluster flagged as refit candidate", {
   expect_true(any(res$table$flagged))
   cl <- res$clusters
   expect_true(nrow(cl) > 0)
-  expect_true(all(cl$refit_candidate))
 })
 
 test_that("null example: no flagged clusters", {
@@ -112,7 +111,6 @@ test_that("per-block diagnostic numbers present in table", {
   expect_true("flagged" %in% names(tab))
   expect_true("cluster" %in% names(tab))
   cl <- res$clusters
-  expect_true("refit_candidate" %in% names(cl))
   expect_true("BF" %in% names(cl))
   expect_true("kappa_hat" %in% names(cl))
 })
