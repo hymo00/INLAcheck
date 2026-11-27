@@ -43,11 +43,15 @@ test_that("constraint is verified from the fit", {
   pr <- sb_from_inla(mock_fit(Q, Qp, mu_u, constr = A1))
   expect_lt(abs(sum(pr$mu[[1]])), 1e-10)
   expect_match(pr$inla_notes, "kriging-corrected")
-  ## posterior mean doesn't satisfy constraint and it's not identifying: warn + kriging-correct
-  expect_warning(
-    pr2 <- sb_from_inla(mock_fit(ar1(n), ar1(n) + Diagonal(n), rnorm(n), constr = A)),
-    "constraint violation")
-  expect_match(pr2$inla_notes, "non-identifying")
+  ## posterior mean doesn't satisfy constraint and it's not identifying: error
+  expect_error(sb_from_inla(mock_fit(ar1(n), ar1(n) + Diagonal(n), rnorm(n), constr = A)),
+               "do not satisfy")
+  ## middle tier: mean nearly satisfies constraint (relative ~1e-5) -> warning, not error
+  mu_ok <- as.numeric(S %*% y)
+  mu_ok <- mu_ok - S %*% t(A) %*% solve(A %*% S %*% t(A), A %*% mu_ok)
+  mu_nudge <- as.numeric(mu_ok + 1e-5 * max(abs(mu_ok)))
+  expect_warning(sb_from_inla(mock_fit(ar1(n), ar1(n) + Diagonal(n), mu_nudge, constr = A)),
+                 "rounding violation")
 })
 
 test_that("weights default to exp(log.posterior) and can be overridden", {
