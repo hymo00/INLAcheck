@@ -3,7 +3,6 @@
 S3method(base::as.data.frame,strain_test)
 S3method(base::print,strain_test)
 S3method(base::summary,strain_test)
-export(sb_Qprior_at_theta0)
 export(sb_blocks_auto)
 export(sb_component_index)
 export(sb_control)

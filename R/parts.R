@@ -123,7 +123,8 @@ sb_augmented_pattern <- function(P, Fsets, MF = NULL) {
 sb_selinv <- function(P, Fsets, MF = NULL) {
   if (!requireNamespace("INLA", quietly = TRUE)) return(NULL)
   P_aug <- sb_augmented_pattern(P, Fsets, MF = MF)
-  methods::as(INLA::inla.qinv(P_aug), "CsparseMatrix")
+  tryCatch(methods::as(INLA::inla.qinv(P_aug), "CsparseMatrix"),
+           error = function(e) NULL)
 }
 
 ## ---- helpers (no statistical content) ----------------------------------------

@@ -8,7 +8,6 @@ sb_control(
   pivot = c("auto", "marginal", "conditional"),
   R_spec = 100000L,
   seed = 1L,
-  Qprior0 = NULL,
   chunk = 50000L
 )
 }
@@ -21,9 +20,6 @@ likelihood only).}
 
 \item{seed}{seed for the spectral Monte Carlo (the caller's RNG state is
 restored). \code{NULL} uses the current stream.}
-
-\item{Qprior0}{optional prior precision at a data-independent theta0
-(passed to \code{\link[=sb_blocks_auto]{sb_blocks_auto()}} when \code{blocks} is NULL).}
 
 \item{chunk}{number of blocks processed per memory chunk.}
 }

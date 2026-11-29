@@ -18,9 +18,9 @@ strain_test(
 \code{control.compute = list(config = TRUE)}, or an \code{sb_parts} object.}
 
 \item{blocks}{\code{NULL} (default) builds blocks automatically from each
-component's prior correlation; or a list of integer vectors of latent
-indices (overlap allowed), chosen without looking at the data.
-See \code{\link[=sb_component_index]{sb_component_index()}}.}
+component's prior correlation at the modal \eqn{\theta}; or a list of
+integer vectors of latent indices (overlap allowed), chosen without
+looking at the data.  See \code{\link[=sb_component_index]{sb_component_index()}}.}
 
 \item{kappa_design}{predeclared severity of the reciprocal alternative
 (default 3, so gamma = phi^2). Must not be tuned after seeing the data.}
@@ -39,3 +39,34 @@ an object of class \code{strain_test} with \code{table} (per block), \code{nodes
 \description{
 Check latent Gaussianity of a fitted INLA model, without refitting
 }
+\section{Value / reading the output}{
+
+Each block gets a \emph{reading}:
+\describe{
+\item{strain}{BF \eqn{\ge} \code{flag_bf} and rho2 above \code{rho2_floor}:
+clear evidence of non-Gaussianity.}
+\item{no strain (informed)}{BF < \code{flag_bf} and rho2 above \code{rho2_floor}:
+the data can see this block and find no departure.}
+\item{weakly informed}{rho2 below \code{rho2_floor}: the data carry too little
+information about this block to judge.}
+}
+Key per-block quantities:
+\describe{
+\item{BF}{Bayes factor of the reciprocal scale mixture against the fitted
+model; flagged at \code{flag_bf}.}
+\item{rho2}{How much the data inform the block.}
+\item{p_cert}{Conservative p-value valid for every likelihood.}
+\item{kappa_hat}{Attenuated excess kurtosis, for comparing blocks.}
+\item{p_spec}{Gaussian likelihoods only, computed only for flagged blocks
+(BF \eqn{\ge} \code{flag_bf}); \code{NA} for all others.}
+}
+\code{summary()} shows the flagged clusters block by block.
+\code{as.data.frame()} gives the full block table; pass \code{full = TRUE} for
+technical columns.
+For components with prior \eqn{\tau R}, \code{\link[=sb_lift]{sb_lift()}} gives the matrices for a
+scale refit.
+Cost is linear in the number of \eqn{\theta} configurations; fitting with
+\code{control.inla = list(int.strategy = "ccd")} (or \code{"eb"} for a quick screen)
+reduces it.
+}
+

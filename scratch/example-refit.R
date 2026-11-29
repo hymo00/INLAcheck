@@ -6,13 +6,13 @@
 ##   3. Refit in INLA using generic3 (free scale and baseline).
 ##   4. Report the posterior of s and mlik difference.
 ##   5. Re-diagnose the refitted model.
-
+devtools::load_all()
 library(INLA)
 library(LGMdiag)
 
 ## ---- 1. Simulate RW1 with regional scale ------------------------------------
 set.seed(7)
-n <- 100
+n <- 50000
 e <- rnorm(n - 1, sd = 0.3)
 e[40:55] <- rnorm(16, sd = 1.5)
 x <- cumsum(c(0, e)); x <- x - mean(x)
@@ -21,11 +21,15 @@ y <- 2 + x + rnorm(n, sd = 0.2)
 dat <- data.frame(y = y, idx = 1:n)
 fit <- inla(y ~ 1 + f(idx, model = "rw1", constr = TRUE),
             data = dat, family = "gaussian",
-            control.compute = list(config = TRUE))
+            control.compute = list(config = TRUE),
+            control.inla = list(int.strategy = "eb"))
+system.time(strain_test(fit))
+parts <- sb_from_inla(fit)
+system.time(b <- sb_blocks_auto(parts))
+system.time(strain_test(fit, blocks = b))
 
 ## ---- 2. Diagnose -------------------------------------------------------------
-blocks <- lapply(seq(1, n - 2, by = 3), function(s) s:min(s + 2, n))
-res <- strain_test(fit, blocks)
+res <- strain_test(fit)
 print(res)
 
 ## ---- 3. Extract lift matrices ------------------------------------------------
@@ -92,14 +96,19 @@ cat(sprintf("Flags before: %d, after: %d\n",
 ## may be narrower than the true shock (increments 40-55).
 
 ## ---- Output (pasted from one run) -------------------------------------------
-#> Strain test: 34 blocks, K = 7, gaussian likelihood
-#>   idx: 34 blocks, 7 flagged, 0 weakly informed
-#> 7 flagged (BF >= 10) in 2 cluster(s).
-#>   cluster 1: nodes 37-57, BF = 2027.3, kappa_hat = 7.455
-#>   cluster 2: nodes 58-63, BF = 15.9, kappa_hat = 1.994
-#> Flagged clusters: see sb_lift() and scratch/example-refit.R.
-#> Clusters are chosen after flagging; any refit is model building, not a test.
-#> Use summary() for cluster details, as.data.frame() for block table.
+#> -- Strain test ---------------------------------------------------------------
+#>   gaussian likelihood * 7 hyperparameter nodes * conditional pivot
+#>   34 blocks (automatic)
+#>
+#>   Component  Blocks  Assessed  Weakly informed  Flagged  Clusters
+#>   idx            34        34                0        7         2
+#>
+#> -- Flagged clusters (BF >= 10) ------------------------------------------------
+#>   #  Component  Nodes  Best block       BF  rho2  p_cert
+#>   1  idx        37-57  40-42       2.0e3    0.71  <0.001
+#>   2  idx        58-63  58-60        15.9    0.64   0.031
+#>
+#>   More: summary(res), as.data.frame(res), sb_nodes(res)
 #>
 #> Lift: component = idx , nodes = 37-57 , d = 21
 #>
@@ -107,11 +116,16 @@ cat(sprintf("Flags before: %d, after: %d\n",
 #> mlik(free) - mlik(baseline) = 10.55
 #>
 #> Re-diagnosis:
-#> Strain test: 34 blocks, K = 7, gaussian likelihood
-#>   idx: 34 blocks, 2 flagged, 0 weakly informed
-#> 2 flagged (BF >= 10) in 1 cluster(s).
-#>   cluster 1: nodes 55-63, BF = 44.3, kappa_hat = 2.740
-#> Flagged clusters: see sb_lift() and scratch/example-refit.R.
-#> Clusters are chosen after flagging; any refit is model building, not a test.
-#> Use summary() for cluster details, as.data.frame() for block table.
+#> -- Strain test ---------------------------------------------------------------
+#>   gaussian likelihood * 7 hyperparameter nodes * conditional pivot
+#>   34 blocks (user-supplied)
+#>
+#>   Component  Blocks  Assessed  Weakly informed  Flagged  Clusters
+#>   idx            34        34                0        2         1
+#>
+#> -- Flagged clusters (BF >= 10) ------------------------------------------------
+#>   #  Component  Nodes  Best block    BF  rho2  p_cert
+#>   1  idx        55-63  58-60       44.3  0.60   0.009
+#>
+#>   More: summary(res), as.data.frame(res), sb_nodes(res)
 #> Flags before: 7, after: 2

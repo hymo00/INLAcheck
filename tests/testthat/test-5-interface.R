@@ -1,0 +1,113 @@
+## Interface: error messages, sb_parts input, blocks=NULL, skipped, print snapshots.
+
+test_that("inla fit without config gives informative error", {
+  fake_fit <- structure(list(misc = list(configs = NULL)), class = "inla")
+  expect_error(strain_test(fake_fit), "config")
+  ## Non-inla non-sb_parts input
+  expect_error(strain_test(list(a = 1)), "inla.*sb_parts")
+})
+
+test_that("sb_parts input works", {
+  set.seed(91)
+  n <- 20; Q <- ar1(n, 0.7, 2)
+  y <- backsolve(chol(as.matrix(Q)), rnorm(n)) + rnorm(n)
+  pr <- gauss_parts(Q, y, 1)
+  res <- strain_test(pr, test_windows(1:n, 4))
+  expect_s3_class(res, "strain_test")
+  expect_gt(nrow(res$table), 0)
+})
+
+test_that("blocks = NULL gives same result as sb_blocks_auto", {
+  set.seed(92)
+  n <- 40; Q <- ar1(n, 0.7, 2)
+  y <- backsolve(chol(as.matrix(Q)), rnorm(n)) + rnorm(n)
+  pr <- gauss_parts(Q, y, 1)
+  pr$contents <- data.frame(tag = "x", start = 1L, length = n, stringsAsFactors = FALSE)
+  res_null <- strain_test(pr)
+  res_auto <- strain_test(pr, blocks = sb_blocks_auto(pr))
+  expect_equal(res_null$table$M, res_auto$table$M, tolerance = 1e-12)
+  expect_equal(res_null$table$logBF, res_auto$table$logBF, tolerance = 1e-12)
+})
+
+test_that("not assessed is reported for skipped components", {
+  set.seed(93)
+  n <- 5; Q <- ar1(n, 0.7)
+  pr <- gauss_parts(Q, rnorm(n), 1)
+  pr$contents <- list(tag = "tiny", start = 1L, length = n)
+  suppressMessages(bl <- sb_blocks_auto(pr, d_target = 10))
+  expect_equal(length(bl), 0L)
+  expect_true(length(attr(bl, "skipped")) > 0)
+  suppressMessages(res <- strain_test(pr, blocks = list()))
+  expect_s3_class(res, "strain_test")
+  expect_equal(nrow(res$table), 0L)
+})
+
+test_that("print and summary snapshots", {
+  withr::local_options(cli.num_colors = 1L)
+  ## Flagged clusters (Gaussian)
+  set.seed(40)
+  n <- 200; Q <- ar1(n, 0.8, 2)
+  x <- backsolve(chol(as.matrix(Q)), rnorm(n))
+  x[101:104] <- x[101:104] + c(3, -3, 3, -3)
+  pr <- gauss_parts(Q, x + rnorm(n) * 0.5, 4)
+  pr$contents <- list(tag = "idx", start = 1L, length = n)
+  res <- strain_test(pr, test_windows(1:n, 4))
+  expect_snapshot(print(res))
+  expect_snapshot(summary(res))
+  ## No flags, some weakly informed
+  set.seed(80)
+  n2 <- 40; Q2 <- ar1(n2, 0.9, 10)
+  Qp2 <- Q2 + Diagonal(n2, 0.01)
+  mu2 <- as.numeric(solve(Qp2, rnorm(n2) * 0.01))
+  pr2 <- sb_fit_parts(list(Q2), list(Qp2), list(mu2), 1, likelihood = "gaussian")
+  pr2$contents <- list(tag = "x", start = 1L, length = n2)
+  res2 <- strain_test(pr2, test_windows(1:n2, 4), rho2_floor = 0.5)
+  expect_snapshot(print(res2))
+  ## Skipped random effect + fixed effect
+  set.seed(90)
+  n3 <- 60; Q3 <- ar1(n3 + 4L, 0.7, 2)
+  x3 <- backsolve(chol(as.matrix(Q3)), rnorm(n3 + 4L))
+  pr3 <- gauss_parts(Q3, x3 + rnorm(n3 + 4L) * 0.5, 4)
+  pr3$contents <- list(tag = c("u", "(Intercept)", "v"),
+                       start = c(1L, n3 + 1L, n3 + 2L),
+                       length = c(n3, 1L, 3L))
+  blocks3 <- test_windows(1:n3, 4)
+  attr(blocks3, "component") <- rep("u", length(blocks3))
+  res3 <- strain_test(pr3, blocks3)
+  res3$skipped <- c(v = "too few nodes")
+  expect_snapshot(print(res3))
+  ## Non-Gaussian summary (p_spec column absent)
+  res_ng <- res
+  res_ng$likelihood <- "poisson"
+  res_ng$table$p_spec <- NULL
+  expect_snapshot(summary(res_ng))
+})
+
+test_that("as.data.frame columns and full mode", {
+  set.seed(40)
+  n <- 200; Q <- ar1(n, 0.8, 2)
+  x <- backsolve(chol(as.matrix(Q)), rnorm(n))
+  x[101:104] <- x[101:104] + c(3, -3, 3, -3)
+  pr <- gauss_parts(Q, x + rnorm(n) * 0.5, 4)
+  pr$contents <- list(tag = "idx", start = 1L, length = n)
+  res <- strain_test(pr, test_windows(1:n, 4))
+  df <- as.data.frame(res)
+  expected_cols <- c("block", "component", "nodes", "BF", "rho2", "p_cert",
+                     "reading", "cluster", "kappa_hat", "p_spec")
+  expect_equal(names(df), expected_cols)
+  expect_true(is.character(df$nodes))
+  ## full = TRUE adds technical columns, keeping default columns first
+  df_full <- as.data.frame(res, full = TRUE)
+  expect_equal(names(df_full)[seq_along(expected_cols)], expected_cols)
+  expect_true("M" %in% names(df_full))
+  expect_true("logB_minus" %in% names(df_full))
+  expect_true("min_a" %in% names(df_full))
+  expect_gt(ncol(df_full), ncol(df))
+  ## Non-Gaussian: p_spec is NA
+  res_ng <- res; res_ng$likelihood <- "poisson"; res_ng$table$p_spec <- NULL
+  df_ng <- as.data.frame(res_ng)
+  expect_true(all(is.na(df_ng$p_spec)))
+  ## flagged = TRUE filter
+  df_flag <- as.data.frame(res, flagged = TRUE)
+  expect_true(all(df_flag$reading == "strain"))
+})

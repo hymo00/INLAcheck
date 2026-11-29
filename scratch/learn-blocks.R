@@ -101,9 +101,8 @@ cat("  d per block:", paste(info$d, collapse = ", "), "\n\n")
 
 cat("=== STEP 3: How the LGOCV builder works ===\n\n")
 
-## For scale-only models (Q = tau*R + c*I), the builder auto-detects
-## this from the first two hyperparameter configs. For non-scale-only
-## models, supply Qprior0 from sb_Qprior_at_theta0().
+## The builder uses the prior precision at the modal theta (the
+## highest-weight integration point), so it works with both CCD and EB.
 
 ## For the noise (iid), all off-diagonals are zero -> random partition:
 noise_blocks <- blocks_all[attr(blocks_all, "component") == "noise"]

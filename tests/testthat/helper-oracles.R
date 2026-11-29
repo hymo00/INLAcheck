@@ -1,6 +1,7 @@
 ## Test helpers: model builders and INDEPENDENT oracles. Oracles compute the
 ## same quantities as the package by a different route, so agreement is a
 ## real check (not code compared with itself).
+library(Matrix)
 
 rel <- function(a, b) abs(a - b) / max(1, abs(b))
 
@@ -81,7 +82,9 @@ crit_upper <- function(m, alpha) { q <- quantile_upper(m, alpha); q + sb_stoplos
 
 ## Draws of Qx ~ N(0, Q) for a (possibly intrinsic) Q.
 draw_Qx <- function(Q, R) {
-  n <- nrow(Q); ch <- Cholesky(forceSymmetric(Q + Diagonal(n, 1e-9 * mean(diag(Q)))), super = FALSE)
+  n <- nrow(Q)
+  ch <- Cholesky(forceSymmetric(Q + Diagonal(n, 1e-9 * mean(diag(Q)))),
+                 super = FALSE)
   L <- as(ch, "sparseMatrix"); P <- as(ch, "pMatrix")
   as.matrix(crossprod(P, L %*% matrix(rnorm(n * R), n, R)))
 }
@@ -117,6 +120,21 @@ test_windows <- function(idx, width, step = width) {
     blocks[[length(blocks)]] <- as.integer(sort(unique(c(blocks[[length(blocks)]], tail_idx))))
   }
   blocks
+}
+
+## Constrained RW1 fixture for the conditional pivot test.
+setup_rw1c <- function() {
+  set.seed(161026)
+  n <- 8L; Q <- 2 * crossprod(diff(Diagonal(n))); Acon <- matrix(1, 1, n)
+  E <- qr.Q(qr(t(Acon)), complete = TRUE)[, 2:n, drop = FALSE]
+  te <- 4; y <- sin(seq_len(n) / 2) + rnorm(n) / 4
+  P <- as.matrix(Q + Diagonal(n, te))
+  Sp <- E %*% solve(crossprod(E, P %*% E)) %*% t(E)
+  mu <- as.numeric(Sp %*% (te * y))
+  list(n = n, Q = Q, Qd = as.matrix(Q), Acon = Acon, E = E, te = te, y = y, Sp = Sp, mu = mu,
+       Sd = E %*% solve(crossprod(E, as.matrix(Q) %*% E)) %*% t(E),
+       pr = sb_fit_parts(list(Q), list(Q + Diagonal(n, te)), list(mu), 1,
+                         constr = Acon, likelihood = "gaussian"))
 }
 
 ## Dense log marginal likelihood of y = x + e, x ~ N(0, Qm^{-1}), e ~ N(0, I/tau_e).

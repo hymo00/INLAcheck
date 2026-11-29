@@ -127,50 +127,6 @@ sb_inla_constr <- function(cc, n, mu, Qprior, Qpost) {
        formatC(rel_viol, digits = 2, format = "e"), ")", call. = FALSE)
 }
 
-#' Prior precision at a data-independent theta0
-#'
-#' Reruns INLA with the response set to `NA` and the hyperparameters fixed at
-#' `theta0`, then extracts the prior precision aligned to the same latent index
-#' space as [sb_from_inla()].
-#'
-#' @param fit an `INLA::inla()` fit (the original, with data).
-#' @param theta0 numeric vector of hyperparameters. `NULL` (default) uses INLA's
-#'   default initial values (these do not depend on y).
-#' @return a symmetric sparse prior precision matrix with attribute `theta0`.
-#' @export
-sb_Qprior_at_theta0 <- function(fit, theta0 = NULL) {
-  if (!requireNamespace("INLA", quietly = TRUE))
-    stop("INLA is required for sb_Qprior_at_theta0", call. = FALSE)
-  args <- fit$.args
-  fml <- args$formula
-  environment(fml) <- environment()
-  y_na <- rep(NA, NROW(args$data[[as.character(fml[[2]])]]))
-  args$data[[as.character(fml[[2]])]] <- y_na
-  ctrl_mode <- list(fixed = TRUE)
-  if (!is.null(theta0)) ctrl_mode$theta <- theta0
-  fit0 <- tryCatch(
-    INLA::inla(fml, family = args$family, data = args$data,
-               control.compute = list(config = TRUE),
-               control.mode = ctrl_mode),
-    error = function(e) {
-      stop("INLA refit at theta0 failed; supply theta0 explicitly: ",
-           conditionMessage(e), call. = FALSE)
-    })
-  cfg0 <- fit0$misc$configs
-  Q0 <- sb_inla_sym(cfg0$config[[1]]$Qprior)
-  n_orig <- nrow(Q0)
-  ct <- sb_align_contents(cfg0$contents, n_orig)
-  if (!is.null(ct)) {
-    keep <- !(ct$tag %in% c("Predictor", "APredictor"))
-    if (any(!keep)) {
-      all_idx <- unlist(lapply(which(keep), function(j)
-        seq.int(ct$start[j], length.out = ct$length[j])))
-      Q0 <- Q0[all_idx, all_idx, drop = FALSE]
-    }
-  }
-  structure(Q0, theta0 = if (is.null(theta0)) "default" else theta0)
-}
-
 #' Map INLA's `contents` onto the index space of configs$Q (predictor removed
 #' when it is not part of the stored precision).
 #' @noRd
