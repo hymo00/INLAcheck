@@ -4,6 +4,7 @@
 .DS_Store
 *.Rcheck/
 *.tar.gz
+*.rds
 tests/testthat/_snaps/
 *.tex
 *.pdf

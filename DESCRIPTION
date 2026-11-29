@@ -1,22 +1,15 @@
 Package: LGMdiag
 Type: Package
-Title: Diagnostics for Latent Gaussian Models
+Title: Refit-Free Gaussianity Check for Latent Gaussian Models
 Version: 1.0.0
 Authors@R: person("Mohammad", "Alhyari", role = c("aut", "cre"),
                   email = "hiari721@gmail.com")
-Description: Diagnostics for latent Gaussian models fitted with INLA or any
-    other Gaussian approximation. Version 1 provides a refit-free,
-    factorization-invariant check of latent Gaussianity (the v17
-    construction): for each predeclared block of the latent field, a single fitted
-    model gives the posterior mean of the fourth-order radial score (the
-    factorization-invariant average of the coordinatewise kurtosis score), an
-    attenuated severity, the information-retention fraction rho2, a universal
-    conservative certificate, and a refit-free Bayes factor against a
-    variance-matched reciprocal scale mixture. For Gaussian likelihoods a
-    descriptive posterior average of the exact fixed-hyperparameter
-    information-spectrum p-value is added. Candidate blocks can be passed
-    through a region-level Gaussian scale check and handed to the
-    reciprocal-mixture extension by conjugate tilting of the null fit.
+Description: A refit-free, factorization-invariant check of latent Gaussianity
+    for models fitted with INLA or any Gaussian approximation. The latent
+    field is split into small blocks of correlated nodes, and for each block
+    a single fitted model gives a Bayes factor against a heavier-tailed
+    alternative and a conservative p-value. Blocks are built automatically
+    from prior correlations at the modal hyperparameter.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Depends: R (>= 4.0)

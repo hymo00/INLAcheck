@@ -153,3 +153,24 @@ test_that("dense against package rho2 for a constrained RW1 block", {
   cr <- sb_block_core(pr, V, pivot = "marginal")
   expect_lt(rel(sb_rho2(cr$a), sb_rho2(a_dense)), 1e-10)
 })
+
+test_that(".score_batch matches per-node oracles", {
+  set.seed(80)
+  n <- 20; Q <- ar1(n, 0.7, 2)
+  pr <- gauss_parts(Q, rnorm(n), 1)
+  bl <- test_windows(1:n, 4)
+  gamma <- sb_gamma(3)
+  for (V in bl) {
+    cr <- sb_block_core(pr, V)
+    a_mat <- matrix(cr$a, ncol = 1)
+    d_mat <- matrix(cr$d, ncol = 1)
+    sc <- LGMdiag:::.score_batch(a_mat, d_mat, gamma)
+    expect_lt(abs(sc$M - sb_M_node(cr$a, cr$d)), 1e-10)
+    expect_lt(abs(sc$rho2 - sb_rho2(cr$a)), 1e-10)
+    bf_node <- sb_logbf_node(cr$a, cr$d, gamma)
+    if (!is.na(bf_node[1])) {
+      expect_lt(abs(sc$logB_lo - bf_node[1]), 1e-10)
+      expect_lt(abs(sc$logB_hi - bf_node[2]), 1e-10)
+    }
+  }
+})

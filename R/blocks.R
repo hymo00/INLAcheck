@@ -1,6 +1,6 @@
-## blocks.R -- predeclared block families.
-## Blocks are fixed from model geometry before the data are seen; blocks
-## chosen after looking at the data carry no calibration.
+## blocks.R -- automatic and user-supplied block families.
+## Blocks are grown from each seed's most correlated 2-hop neighbours
+## under the prior at the modal theta. Half-overlap stride; linear time.
 
 #' Neighbour lists of the graph of Q.
 #' @noRd

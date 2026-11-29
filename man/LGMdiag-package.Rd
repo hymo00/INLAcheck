@@ -4,9 +4,10 @@
 \name{LGMdiag-package}
 \alias{LGMdiag}
 \alias{LGMdiag-package}
-\title{LGMdiag: diagnostics for latent Gaussian models}
+\title{LGMdiag: refit-free Gaussianity check for latent Gaussian models}
 \description{
-Provides a refit-free check of latent Gaussianity. Workflow:
+Checks whether the latent field of a fitted model looks Gaussian,
+using only the fitted model. No refits.
 }
 \details{
 \if{html}{\out{<div class="sourceCode">}}\preformatted{res <- strain_test(fit)       # flags, BF, rho2, clusters
@@ -14,17 +15,15 @@ print(res); summary(res)      # inspect; sb_nodes(res) for per-node table
 L <- sb_lift(fit, res)        # lift matrices for a generic3 refit
 }\if{html}{\out{</div>}}
 
-For a worked refit example using the lift matrices, see
-\code{scratch/example-refit.R}.
-
 Reading order:
 \enumerate{
-\item \code{parts.R}       the fit object: prior/posterior precisions, means, weights, helpers
-\item \code{pivot.R}       block -> whitened pivot -> posterior (b, C) -> (a, d)
-\item \code{inference.R}   M, kappa_hat, rho2, p_cert, p_spec, log B(s), BF from (a, d)
-\item \code{diagnose.R}    loop over nodes and blocks; reporting
-\item \code{lift.R}        lift-matrix decomposition for scale refits
-\item \code{blocks.R}, \code{inla.R} block families and the INLA glue
+\item \code{parts.R}       the fit object
+\item \code{pivot.R}       block pivot and posterior (a, d)
+\item \code{inference.R}   calibration, Bayes factor, p-values
+\item \code{diagnose.R}    batch scoring and reporting
+\item \code{lift.R}        lift matrices for scale refits
+\item \code{blocks.R}      automatic blocks from prior correlation
+\item \code{inla.R}        INLA glue
 }
 }
 \author{

@@ -1,11 +1,10 @@
-## diagnose.R -- strain_test for a family of predeclared blocks.
+## diagnose.R -- strain_test and its print/summary methods.
 ##
-## For each node k and block V: sb_block_core() -> (a, d) -> M_k, rho2_k,
-## log B_k(1/gamma), log B_k(gamma), and (Gaussian likelihood only) p_k.
-## Hyperparameters are integrated with the weights omega_k:
-##   Mbar = sum_k omega_k M_k          (tower property)
-##   BF   = sum_k omega_k BF_k
-## p_spec is evaluated at the modal node only (Gaussian likelihood).
+## Blocks are scored in vectorised batches: for each theta node k,
+## .pivot_batch() extracts (a, d) for all blocks at once, and
+## .score_batch() computes M, rho2, log B in one pass.
+## Hyperparameters are integrated with the weights omega_k.
+## p_spec is computed for flagged blocks only (Gaussian likelihood).
 
 ## ---- triplet-based vectorised submatrix extraction -------------------------
 

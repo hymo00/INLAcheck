@@ -142,3 +142,58 @@ lml_dense <- function(Qm, y, tau_e) {
   S <- solve(Qm) + diag(length(y)) / tau_e
   as.numeric(-0.5 * determinant(S)$modulus - 0.5 * y %*% solve(S, y))
 }
+
+## ---- per-node functions moved from R/ (now test-only oracles) ---------------
+
+sb_M_node <- function(a, d) {
+  (sum(d^2) - sum(a))^2 / 4 + sum(a^2) / 2 - sum(a * d^2)
+}
+
+sb_rho2 <- function(a) {
+  m <- length(a)
+  (2 * sum(a^4) + sum(a^2)^2) / (m * (m + 2))
+}
+
+sb_logB <- function(s, a, d) {
+  g <- 1 + a * (s - 1)
+  if (any(g <= 0)) return(NA_real_)
+  -0.5 * sum(log(g)) + 0.5 * (s - 1) * sum(d^2 / g)
+}
+
+sb_logbf_node <- function(a, d, gamma) {
+  if (!all(a > -1 / (gamma - 1))) return(c(NA_real_, NA_real_, NA_real_))
+  lm <- sb_logB(1 / gamma, a, d); lp <- sb_logB(gamma, a, d)
+  c(lm, lp, logsumexp(c(log(gamma / (gamma + 1)) + lm, log(1 / (gamma + 1)) + lp)))
+}
+
+sb_block_core <- function(parts, V, k = 1L, pivot = "marginal",
+                          SQ = NULL, Psi = NULL, need_W = TRUE, gk = NULL,
+                          QVV = NULL) {
+  Q <- parts$Qprior[[k]]
+  if (is.null(QVV)) QVV <- Q[V, V, drop = FALSE]
+  map <- sb_pivot_map(QVV, V, parts$constr, pivot)
+  Tv <- map$T
+  if (!is.null(gk)) {
+    b <- as.numeric(Tv %*% gk[V])
+  } else {
+    QcV <- Q[, V, drop = FALSE]
+    b <- as.numeric(Tv %*% as.numeric(Matrix::crossprod(QcV, parts$mu[[k]] - parts$mu0[[k]])))
+  }
+  if (!is.null(Psi) && !need_W) {
+    C <- Tv %*% Psi %*% t(Tv); C <- (C + t(C)) / 2
+    ev <- eigen(C, symmetric = TRUE)
+    return(list(b = b, C = C, a = 1 - ev$values, U = ev$vectors,
+                d = as.numeric(base::crossprod(ev$vectors, b)),
+                W = NULL, F = NULL, T = Tv,
+                m = map$d, size = length(V)))
+  }
+  if (!exists("QcV", inherits = FALSE)) QcV <- Q[, V, drop = FALSE]
+  if (is.null(SQ)) SQ <- sb_sigma_times(parts, k, QcV)
+  Psi_sq <- as.matrix(Matrix::crossprod(QcV, SQ))
+  C <- Tv %*% ((Psi_sq + t(Psi_sq)) / 2) %*% t(Tv); C <- (C + t(C)) / 2
+  ev <- eigen(C, symmetric = TRUE)
+  list(b = b, C = C, a = 1 - ev$values, U = ev$vectors,
+       d = as.numeric(base::crossprod(ev$vectors, b)),
+       W = SQ %*% t(Tv), F = as.matrix(QcV %*% t(Tv)), T = Tv,
+       m = map$d, size = length(V))
+}

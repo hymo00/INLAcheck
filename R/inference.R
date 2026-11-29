@@ -13,26 +13,9 @@
 ##   kappa_hat = 12 M / {m(m+2)}         attenuated severity
 ##   rho2      = (2 p4 + p2^2) / {m(m+2)},  p_r = sum a^r
 
-#' Posterior mean of the score at one node, from the eigen-quantities.
-#' @param a eigenvalues of A = I - C.
-#' @param d U'b.
-#' @noRd
-sb_M_node <- function(a, d) {
-  (sum(d^2) - sum(a))^2 / 4 + sum(a^2) / 2 - sum(a * d^2)
-}
-
 #' Attenuated severity kappa_hat = 12 M / {m(m+2)}.
 #' @noRd
 sb_kappa <- function(M, m) 12 * M / (m * (m + 2))
-
-#' Information retention rho2. Exact for a Gaussian likelihood at
-#' fixed theta; a descriptive plug-in otherwise. Negative a_j (non-log-concave
-#' approximations) are kept: they are reported separately as `min_a`.
-#' @noRd
-sb_rho2 <- function(a) {
-  m <- length(a)
-  (2 * sum(a^4) + sum(a^2)^2) / (m * (m + 2))
-}
 
 ## ---- calibration ------------------------------------------------------------
 ##
@@ -122,19 +105,3 @@ sb_gamma <- function(kappa = 3) {
   (s + sqrt(s^2 - 4)) / 2
 }
 
-#' log B(s); NA when the Gaussian approximation's MGF diverges.
-#' @noRd
-sb_logB <- function(s, a, d) {
-  g <- 1 + a * (s - 1)
-  if (any(g <= 0)) return(NA_real_)
-  -0.5 * sum(log(g)) + 0.5 * (s - 1) * sum(d^2 / g)
-}
-
-#' Both reciprocal components and their mixture at one node.
-#' @return c(logB_minus, logB_plus, logBF); all NA if the integrity check fails.
-#' @noRd
-sb_logbf_node <- function(a, d, gamma) {
-  if (!all(a > -1 / (gamma - 1))) return(c(NA_real_, NA_real_, NA_real_))
-  lm <- sb_logB(1 / gamma, a, d); lp <- sb_logB(gamma, a, d)
-  c(lm, lp, logsumexp(c(log(gamma / (gamma + 1)) + lm, log(1 / (gamma + 1)) + lp)))
-}

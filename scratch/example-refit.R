@@ -12,7 +12,7 @@ library(LGMdiag)
 
 ## ---- 1. Simulate RW1 with regional scale ------------------------------------
 set.seed(7)
-n <- 50000
+n <- 5000
 e <- rnorm(n - 1, sd = 0.3)
 e[40:55] <- rnorm(16, sd = 1.5)
 x <- cumsum(c(0, e)); x <- x - mean(x)
