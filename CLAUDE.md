@@ -12,6 +12,8 @@ explain it in two lines, give me the command to type myself
 in the RStudio terminal or Git tab, then wait until I tell you
 what happened. Start with: what is a commit, and how do I see
 the history of this repo?
+scratch/ is local only: ignored by git and the build.
+
 ## What this is
 
 LGMdiag is an R package providing diagnostics for latent Gaussian models (LGMs). Version 1 implements a single diagnostic: a refit-free, factorization-invariant check of latent Gaussianity (`strain_test()`), following the **v17 construction document**. The input is one Gaussian fit (from INLA or any Gaussian approximation); the output is per-block statistics: M, kappa_hat, rho2, p_cert, Bayes factor, and (Gaussian likelihood only) pbar_spec.

@@ -73,8 +73,8 @@ An RW1 with n = 50,000 and `"eb"` runs in under half a minute.
 ## After a flag
 
 For a component with prior precision τR, `sb_lift(fit, res)` returns the
-matrices for refitting with an extra scale parameter on the flagged cluster
-(INLA's `generic3` model). `scratch/08-after-a-flag.R` shows the full refit.
+matrices C1 and C2 for refitting the flagged cluster with INLA's `generic3`
+model, where Q(τ, s) = τ(C1 + C2/s) and s = 1 recovers the original model.
 
 ## Files
 
@@ -83,7 +83,10 @@ matrices for refitting with an extra scale parameter on the flagged cluster
 | `diagnose.R`  | `strain_test()`, printing and summaries |
 | `blocks.R`    | automatic blocks |
 | `pivot.R`     | block pivot and its posterior moments |
-| `inference.R` | Bayes factor, `p_cert`, `p_spec` |
+| `score.R`     | M, kappa_hat, rho2 |
+| `calibration.R` | p_cert, p_spec |
+| `bayesfactor.R` | Bayes factor |
+| `extension.R` | conjugate tilting |
 | `parts.R`     | the internal fit object |
 | `inla.R`      | reading an INLA fit |
-| `lift.R`      | `sb_lift()` |
+| `utils.R`     | small helpers |
