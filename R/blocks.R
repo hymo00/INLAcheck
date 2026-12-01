@@ -32,24 +32,34 @@ sb_adjacency <- function(Q) {
   out
 }
 
-#' Connected components of the graph of a sparse matrix (BFS).
+#' Connected components via BFS on a sparse matrix (pre-allocated queue).
 #' @noRd
-.graph_components <- function(adj, n) {
+.graph_components <- function(Q) {
+  Qg <- methods::as(methods::as(Q, "generalMatrix"), "CsparseMatrix")
+  p <- Qg@p; ii <- Qg@i
+  n <- nrow(Q)
   comp <- integer(n)
-  id <- 0L
+  queue <- integer(n)
+  cid <- 0L
   for (s in seq_len(n)) {
     if (comp[s] > 0L) next
-    id <- id + 1L
-    queue <- s; head <- 1L
-    comp[s] <- id
-    while (head <= length(queue)) {
+    cid <- cid + 1L
+    comp[s] <- cid
+    queue[1L] <- s; head <- 1L; tail <- 1L
+    while (head <= tail) {
       u <- queue[head]; head <- head + 1L
-      for (v in adj[[u]]) {
-        if (comp[v] == 0L) { comp[v] <- id; queue <- c(queue, v) }
+      start <- p[u] + 1L; end <- p[u + 1L]
+      if (end >= start) {
+        nbrs <- ii[start:end] + 1L
+        for (v in nbrs) {
+          if (comp[v] == 0L) {
+            comp[v] <- cid; tail <- tail + 1L; queue[tail] <- v
+          }
+        }
       }
     }
   }
-  list(id = comp, n_comp = id, sizes = tabulate(comp, id))
+  list(id = comp, n_comp = cid, sizes = tabulate(comp, cid))
 }
 
 #' Markov blanket of V: neighbours outside V.
@@ -307,14 +317,16 @@ sb_blocks_lgocv <- function(parts, tag, d_target = 3L, seed = 1L) {
   ## INLA jitters intrinsic priors (tau*R + c*I), so Cholesky succeeds even
   ## when the model is intrinsic.  Always compute connected components: a block
   ## that contains an entire piece can capture the near-null direction.
-  adj_local <- sb_adjacency(Q_comp)
-  gc <- .graph_components(adj_local, n_comp)
-  if (all(gc$sizes > m_target)) {
+  gc <- .graph_components(Q_comp)
+  small_pieces <- which(gc$sizes <= m_target)
+  if (!length(small_pieces)) {
     need_eigen <- FALSE
     whole_piece <- NULL
+    in_small <- NULL
   } else {
     need_eigen <- TRUE
     whole_piece <- gc
+    in_small <- gc$id %in% small_pieces
   }
   n_constr_rows <- if (!is.null(constr_dense)) nrow(constr_dense) else 0L
   constr_vec <- if (n_constr_rows == 1L) as.numeric(constr_dense) else NULL
@@ -347,21 +359,17 @@ sb_blocks_lgocv <- function(parts, tag, d_target = 3L, seed = 1L) {
       if (rc > 0L) {
         d <- m - rc
         if (d < d_target) next
-        if (need_eigen) {
-          block_comps <- unique(whole_piece$id[V])
-          skip_check <- all(whole_piece$sizes[block_comps] > m)
-          if (!skip_check) {
-            QVV <- .extract_QVV(Q_csc, V)
-            if (n_constr_rows == 1L) {
-              cv <- constr_vec[V]
-              B <- qr.Q(qr(cv, tol = 1e-10), complete = TRUE)[, 2:m, drop = FALSE]
-            } else {
-              B <- qr.Q(qrD, complete = TRUE)[, seq.int(rc + 1L, m), drop = FALSE]
-            }
-            J <- crossprod(B, QVV %*% B); J <- (J + t(J)) / 2
-            ev <- eigen(J, symmetric = TRUE)$values
-            if (min(ev) <= 1e-10 * max(ev)) next
+        if (need_eigen && any(in_small[V])) {
+          QVV <- .extract_QVV(Q_csc, V)
+          if (n_constr_rows == 1L) {
+            cv <- constr_vec[V]
+            B <- qr.Q(qr(cv, tol = 1e-10), complete = TRUE)[, 2:m, drop = FALSE]
+          } else {
+            B <- qr.Q(qrD, complete = TRUE)[, seq.int(rc + 1L, m), drop = FALSE]
           }
+          J <- crossprod(B, QVV %*% B); J <- (J + t(J)) / 2
+          ev <- eigen(J, symmetric = TRUE)$values
+          if (min(ev) <= 1e-10 * max(ev)) next
         }
         n_raw <- n_raw + 1L
         raw[[n_raw]] <- V
@@ -374,14 +382,10 @@ sb_blocks_lgocv <- function(parts, tag, d_target = 3L, seed = 1L) {
     }
     d <- m
     if (d < d_target) next
-    if (need_eigen) {
-      block_comps <- unique(whole_piece$id[V])
-      skip_check <- all(whole_piece$sizes[block_comps] > m)
-      if (!skip_check) {
-        QVV <- .extract_QVV(Q_csc, V)
-        ev <- eigen(QVV, symmetric = TRUE)$values
-        if (min(ev) <= 1e-10 * max(ev)) next
-      }
+    if (need_eigen && any(in_small[V])) {
+      QVV <- .extract_QVV(Q_csc, V)
+      ev <- eigen(QVV, symmetric = TRUE)$values
+      if (min(ev) <= 1e-10 * max(ev)) next
     }
     n_raw <- n_raw + 1L
     raw[[n_raw]] <- V
