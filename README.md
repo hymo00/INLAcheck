@@ -74,7 +74,7 @@ An RW1 with n = 50,000 and `"eb"` runs in under half a minute.
 
 For a component with prior precision τR, `sb_lift(fit, res)` returns the
 matrices for refitting with an extra scale parameter on the flagged cluster
-(INLA's `generic3` model). `scratch/example-refit.R` shows the full refit.
+(INLA's `generic3` model). `scratch/08-after-a-flag.R` shows the full refit.
 
 ## Files
 
