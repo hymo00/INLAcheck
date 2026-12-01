@@ -180,11 +180,12 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
   spec <- identical(parts$likelihood, "gaussian")
 
   ## Block source
-  block_source <- "user"; skipped <- character(0)
+  block_source <- "user"; skipped <- character(0); unassessed <- list()
   if (is.null(blocks)) {
     blocks <- sb_blocks_auto(parts, seed = control$seed)
     block_source <- "auto"
     skipped <- attr(blocks, "skipped") %||% character(0)
+    unassessed <- attr(blocks, "unassessed") %||% list()
   } else {
     if (!is.list(blocks)) stop("blocks must be NULL or a list of integer vectors", call. = FALSE)
     suppressMessages(val <- sb_validate_blocks(blocks, parts))
@@ -210,7 +211,7 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
       M_node = matrix(NA_real_, 0, K), w = w, likelihood = parts$likelihood,
       kappa_design = kappa_design, gamma = gamma,
       flag_bf = flag_bf, rho2_floor = rho2_floor,
-      block_source = block_source, skipped = skipped,
+      block_source = block_source, skipped = skipped, unassessed = unassessed,
       notes = "no blocks could be built", contents = parts$contents),
       class = "strain_test"))
   }
@@ -450,7 +451,8 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
                  gamma = gamma,
                  flag_bf = flag_bf, rho2_floor = rho2_floor,
                  clusters = cl_tab,
-                 block_source = block_source, skipped = skipped, notes = notes,
+                 block_source = block_source, skipped = skipped,
+                 unassessed = unassessed, notes = notes,
                  contents = parts$contents),
             class = "strain_test")
 }
@@ -717,6 +719,16 @@ print.strain_test <- function(x, ...) {
   if (length(fe_names))
     cat(.sb_style(sprintf("  Fixed effects (not diagnosed): %s",
                           paste(fe_names, collapse = ", ")), "dim"), "\n")
+
+  ua <- x$unassessed
+  if (length(ua)) {
+    for (comp in names(ua)) {
+      nodes <- ua[[comp]]
+      cat(.sb_style(sprintf("  %s: not assessed: piece too small (%d node%s)",
+                            comp, length(nodes),
+                            if (length(nodes) != 1L) "s" else ""), "yellow"), "\n")
+    }
+  }
 
   ## -- Flagged-clusters table or no-flag message ------------------------------
   n_flagged <- sum(tab$flagged, na.rm = TRUE)

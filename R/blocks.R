@@ -397,10 +397,13 @@ sb_blocks_lgocv <- function(parts, tag, d_target = 3L, seed = 1L) {
   raw <- raw[seq_len(n_raw)]
   raw_info <- raw_info[seq_len(n_raw)]
 
-  ## Coverage sweep: merge uncovered nodes into a graph neighbour's block
+  ## Coverage sweep: merge uncovered nodes into a graph neighbour's block.
+  ## Nodes whose piece has no graph neighbour in any block (islands) are
+  ## left unassessed rather than dumped into an unrelated block.
   covered <- logical(n_comp)
   for (bl in raw) covered[bl] <- TRUE
   uncov <- which(!covered)
+  unassessed <- integer(0)
   if (length(uncov)) {
     adj_comp <- sb_adjacency(Q_comp)
     for (u in uncov) {
@@ -409,12 +412,13 @@ sb_blocks_lgocv <- function(parts, tag, d_target = 3L, seed = 1L) {
       for (bi in seq_len(n_raw)) {
         if (any(raw[[bi]] %in% nbrs)) { dest <- bi; break }
       }
-      if (dest == 0L && n_raw > 0L) dest <- n_raw
       if (dest > 0L) {
         raw[[dest]] <- sort(unique(c(raw[[dest]], u)))
         rc <- sb_constr_rank(constr_comp, raw[[dest]])
         raw_info[[dest]] <- list(m = length(raw[[dest]]), rank_C = rc,
                                  d = length(raw[[dest]]) - rc)
+      } else {
+        unassessed <- c(unassessed, u)
       }
     }
   }
@@ -427,8 +431,10 @@ sb_blocks_lgocv <- function(parts, tag, d_target = 3L, seed = 1L) {
     m = vapply(raw_info, `[[`, 1L, "m"),
     rank_C = vapply(raw_info, `[[`, 0L, "rank_C"),
     d = vapply(raw_info, `[[`, 1L, "d"))
+  unassessed_global <- if (length(unassessed)) idx[unassessed] else integer(0)
   structure(blocks, seed = seed, info = info,
-            centres = block_centres)
+            centres = block_centres,
+            unassessed = unassessed_global)
 }
 
 #' Automatic LGOCV blocks for every latent component
@@ -465,6 +471,7 @@ sb_blocks_auto <- function(parts, d_target = 3L, seed = 1L) {
   }
   all_blocks <- list(); all_comp <- character(0)
   all_centres <- list(); all_info <- list(); all_tsrc <- character(0)
+  all_unassessed <- list()
   for (j in which(!skip)) {
     tag <- ct$tag[j]
     bl <- tryCatch(
@@ -477,6 +484,9 @@ sb_blocks_auto <- function(parts, d_target = 3L, seed = 1L) {
     if (is.null(bl)) next
     bl_info <- attr(bl, "info")
     bl_centres <- attr(bl, "centres")
+    bl_unassessed <- attr(bl, "unassessed")
+    if (length(bl_unassessed))
+      all_unassessed[[tag]] <- bl_unassessed
     tsrc <- "modal"
     all_blocks <- c(all_blocks, bl)
     all_comp <- c(all_comp, rep(tag, length(bl)))
@@ -488,12 +498,13 @@ sb_blocks_auto <- function(parts, d_target = 3L, seed = 1L) {
   if (!length(all_blocks)) {
     return(structure(list(), component = character(0), centres = list(),
                      info = data.frame(m = integer(0), rank_C = integer(0), d = integer(0)),
-                     theta_source = character(0), seed = seed, skipped = skipped))
+                     theta_source = character(0), seed = seed, skipped = skipped,
+                     unassessed = all_unassessed))
   }
   info <- do.call(rbind, lapply(all_info, as.data.frame))
   structure(all_blocks, component = all_comp, centres = all_centres,
             info = info, theta_source = all_tsrc, seed = seed,
-            skipped = skipped)
+            skipped = skipped, unassessed = all_unassessed)
 }
 
 ## ---- post-diagnosis utilities -----------------------------------------------
