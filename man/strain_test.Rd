@@ -2,7 +2,7 @@
 % Please edit documentation in R/diagnose.R
 \name{strain_test}
 \alias{strain_test}
-\title{Check latent Gaussianity of a fitted INLA model, without refitting}
+\title{Check latent Gaussianity of a fitted INLA model}
 \usage{
 strain_test(
   fit,
@@ -37,7 +37,7 @@ an object of class \code{strain_test} with \code{table} (per block), \code{nodes
 (per node), and \code{clusters} (per cluster).
 }
 \description{
-Check latent Gaussianity of a fitted INLA model, without refitting
+Check latent Gaussianity of a fitted INLA model
 }
 \section{Value / reading the output}{
 

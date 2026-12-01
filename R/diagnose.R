@@ -118,7 +118,7 @@ sb_control <- function(pivot = c("auto", "marginal", "conditional"),
             class = "sb_control")
 }
 
-#' Check latent Gaussianity of a fitted INLA model, without refitting
+#' Check latent Gaussianity of a fitted INLA model
 #'
 #' @param fit an `inla` object fitted with
 #'   `control.compute = list(config = TRUE)`, or an `sb_parts` object.
