@@ -8,3 +8,4 @@
 tests/testthat/_snaps/
 *.tex
 *.pdf
+scratch/
