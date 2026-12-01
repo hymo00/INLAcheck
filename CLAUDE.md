@@ -13,6 +13,7 @@ in the RStudio terminal or Git tab, then wait until I tell you
 what happened. Start with: what is a commit, and how do I see
 the history of this repo?
 scratch/ is local only: ignored by git and the build.
+Scoring uses eigen() per block on purpose. An eigen-free version gave only ~10% and was reverted for simplicity.
 
 ## What this is
 
