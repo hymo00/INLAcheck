@@ -9,6 +9,49 @@ sb_adjacency <- function(Q) {
   split(Qs@j + 1L, factor(Qs@i + 1L, levels = seq_len(nrow(Q))))
 }
 
+#' Extract Q[V,V] directly from CSC slots, returning a dense m x m matrix.
+#' Q must be a dgCMatrix (general, not symmetric) so all entries are stored.
+#' @noRd
+.extract_QVV <- function(Q, V) {
+  p <- Q@p; ii <- Q@i; xx <- Q@x
+  m <- length(V)
+  out <- matrix(0, m, m)
+  map <- integer(nrow(Q))
+  map[V] <- seq_len(m)
+  for (jj in seq_len(m)) {
+    col <- V[jj]
+    start <- p[col] + 1L
+    end <- p[col + 1L]
+    if (end < start) next
+    rows <- ii[start:end] + 1L
+    vals <- xx[start:end]
+    hit <- map[rows]
+    sel <- hit > 0L
+    if (any(sel)) out[hit[sel], jj] <- vals[sel]
+  }
+  out
+}
+
+#' Connected components of the graph of a sparse matrix (BFS).
+#' @noRd
+.graph_components <- function(adj, n) {
+  comp <- integer(n)
+  id <- 0L
+  for (s in seq_len(n)) {
+    if (comp[s] > 0L) next
+    id <- id + 1L
+    queue <- s; head <- 1L
+    comp[s] <- id
+    while (head <= length(queue)) {
+      u <- queue[head]; head <- head + 1L
+      for (v in adj[[u]]) {
+        if (comp[v] == 0L) { comp[v] <- id; queue <- c(queue, v) }
+      }
+    }
+  }
+  list(id = comp, n_comp = id, sizes = tabulate(comp, id))
+}
+
 #' Markov blanket of V: neighbours outside V.
 #' @noRd
 sb_boundary <- function(adj, V) setdiff(unique(unlist(adj[V], use.names = FALSE)), V)
@@ -222,11 +265,23 @@ sb_blocks_lgocv <- function(parts, tag, d_target = 3L, seed = 1L) {
   ns <- as.integer(names(sorted_nbrs))
   for (k in seq_along(ns)) nbr_lists[[ns[k]]] <- sorted_nbrs[[k]]
 
-  ## For seeds with < m-1 hop2 neighbours: selected inverse on Q³ pattern
+  ## For seeds with < m-1 hop2 neighbours: 3-hop sets for those seeds only.
+  ## Use abs(Q) so no numerical cancellation hides a reachable pair.
   short <- which(n_nbrs < m_target - 1L)
   if (length(short)) {
-    Q3 <- Q_comp %*% Q_comp %*% Q_comp
-    hop3_sets <- sb_2hop_sets(Q3); rm(Q3)
+    Qa <- abs(Q_comp)
+    Q2a <- Qa %*% Qa
+    G_short <- Qa[short, , drop = FALSE]
+    Q3_short <- G_short %*% Q2a; rm(Q2a, G_short, Qa)
+    Q3t <- methods::as(methods::as(Matrix::drop0(Q3_short), "generalMatrix"),
+                       "TsparseMatrix"); rm(Q3_short)
+    hop3_sets <- vector("list", n_comp)
+    ri <- Q3t@i + 1L; rj <- Q3t@j + 1L
+    for (k in seq_along(ri)) {
+      s <- short[ri[k]]
+      hop3_sets[[s]] <- c(hop3_sets[[s]], rj[k])
+    }
+    for (s in short) hop3_sets[[s]] <- unique(hop3_sets[[s]])
     Si3 <- sb_selinv(Q_prec, hop3_sets)
     if (!is.null(Si3)) {
       sig3 <- Matrix::diag(Si3)
@@ -249,6 +304,23 @@ sb_blocks_lgocv <- function(parts, tag, d_target = 3L, seed = 1L) {
   }
 
   ## ---- Step 4: select with half-overlap (check admissibility, then mark) ----
+  ## INLA jitters intrinsic priors (tau*R + c*I), so Cholesky succeeds even
+  ## when the model is intrinsic.  Always compute connected components: a block
+  ## that contains an entire piece can capture the near-null direction.
+  adj_local <- sb_adjacency(Q_comp)
+  gc <- .graph_components(adj_local, n_comp)
+  if (all(gc$sizes > m_target)) {
+    need_eigen <- FALSE
+    whole_piece <- NULL
+  } else {
+    need_eigen <- TRUE
+    whole_piece <- gc
+  }
+  n_constr_rows <- if (!is.null(constr_dense)) nrow(constr_dense) else 0L
+  constr_vec <- if (n_constr_rows == 1L) as.numeric(constr_dense) else NULL
+  constr_tol <- if (n_constr_rows == 1L) 1e-10 * max(abs(constr_vec)) else 0
+  Q_csc <- methods::as(methods::as(Q_comp, "generalMatrix"), "CsparseMatrix")
+
   assigned <- logical(n_comp)
   raw <- vector("list", n_comp)
   raw_info <- vector("list", n_comp)
@@ -261,20 +333,36 @@ sb_blocks_lgocv <- function(parts, tag, d_target = 3L, seed = 1L) {
     if (length(avail) < m_target - 1L) next
     V <- sort(c(i, avail[seq_len(m_target - 1L)]))
     m <- length(V)
-    QVV <- as.matrix(Q_comp[V, V, drop = FALSE])
-    QVV <- (QVV + t(QVV)) / 2
     rc <- 0L
-    if (!is.null(constr_dense)) {
-      CV <- constr_dense[, V, drop = FALSE]
-      if (any(CV != 0)) {
-        qrD <- qr(t(CV), tol = 1e-10)
-        rc <- qrD$rank
+    if (n_constr_rows > 0L) {
+      if (n_constr_rows == 1L) {
+        rc <- as.integer(any(abs(constr_vec[V]) > constr_tol))
+      } else {
+        CV <- constr_dense[, V, drop = FALSE]
+        if (any(CV != 0)) {
+          qrD <- qr(t(CV), tol = 1e-10)
+          rc <- qrD$rank
+        }
+      }
+      if (rc > 0L) {
         d <- m - rc
         if (d < d_target) next
-        B <- qr.Q(qrD, complete = TRUE)[, seq.int(rc + 1L, m), drop = FALSE]
-        J <- crossprod(B, QVV %*% B); J <- (J + t(J)) / 2
-        ev <- eigen(J, symmetric = TRUE)$values
-        if (min(ev) <= 1e-10 * max(ev)) next
+        if (need_eigen) {
+          block_comps <- unique(whole_piece$id[V])
+          skip_check <- all(whole_piece$sizes[block_comps] > m)
+          if (!skip_check) {
+            QVV <- .extract_QVV(Q_csc, V)
+            if (n_constr_rows == 1L) {
+              cv <- constr_vec[V]
+              B <- qr.Q(qr(cv, tol = 1e-10), complete = TRUE)[, 2:m, drop = FALSE]
+            } else {
+              B <- qr.Q(qrD, complete = TRUE)[, seq.int(rc + 1L, m), drop = FALSE]
+            }
+            J <- crossprod(B, QVV %*% B); J <- (J + t(J)) / 2
+            ev <- eigen(J, symmetric = TRUE)$values
+            if (min(ev) <= 1e-10 * max(ev)) next
+          }
+        }
         n_raw <- n_raw + 1L
         raw[[n_raw]] <- V
         raw_info[[n_raw]] <- list(m = m, rank_C = rc, d = d)
@@ -286,8 +374,15 @@ sb_blocks_lgocv <- function(parts, tag, d_target = 3L, seed = 1L) {
     }
     d <- m
     if (d < d_target) next
-    ev <- eigen(QVV, symmetric = TRUE)$values
-    if (min(ev) <= 1e-10 * max(ev)) next
+    if (need_eigen) {
+      block_comps <- unique(whole_piece$id[V])
+      skip_check <- all(whole_piece$sizes[block_comps] > m)
+      if (!skip_check) {
+        QVV <- .extract_QVV(Q_csc, V)
+        ev <- eigen(QVV, symmetric = TRUE)$values
+        if (min(ev) <= 1e-10 * max(ev)) next
+      }
+    }
     n_raw <- n_raw + 1L
     raw[[n_raw]] <- V
     raw_info[[n_raw]] <- list(m = m, rank_C = 0L, d = d)
