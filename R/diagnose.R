@@ -1,9 +1,10 @@
 ## diagnose.R -- strain_test and its print/summary methods.
 ##
-## Per-block: Cholesky of J for whitening, then A = I - C and shift b.
-## Scoring (M, rho2, log B) from traces, quadratic forms and
-## determinants of A, vectorised across blocks of the same dimension.
-## Eigendecomposition only for p_spec on the few flagged blocks.
+## Blocks are scored in vectorised batches: for each theta node k,
+## .pivot_batch() extracts (a, d) for all blocks at once, and
+## .score_batch() computes M, rho2, log B in one pass.
+## Hyperparameters are integrated with the weights omega_k.
+## p_spec is computed for flagged blocks only (Gaussian likelihood).
 
 ## ---- triplet-based vectorised submatrix extraction -------------------------
 
@@ -31,110 +32,43 @@
   mapply(function(v, r, c) matrix(v, r, c), split_vals, nr, nc, SIMPLIFY = FALSE)
 }
 
-## ---- vectorised batch linear algebra for small d×d blocks -------------------
-## All functions operate on Nb blocks at once; each d×d matrix is stored as
-## a d^2-length column (column-major) in a d^2 × Nb matrix.
-
-## batch matrix-vector product A b, A stored flat (d^2 × Nb), b as d × Nb
-.batch_mv <- function(Aflat, bmat, d) {
-  out <- matrix(0, d, ncol(Aflat))
-  for (i in seq_len(d))
-    for (j in seq_len(d))
-      out[i, ] <- out[i, ] + Aflat[(j - 1L) * d + i, ] * bmat[j, ]
-  out
-}
-
-## batch d×d times d×d (both flat), returns flat d^2 × Nb
-.batch_mm_sq <- function(Aflat, Bflat, d) {
-  Nb <- ncol(Aflat)
-  out <- matrix(0, d * d, Nb)
-  for (i in seq_len(d))
-    for (j in seq_len(d)) {
-      ij <- (j - 1L) * d + i
-      for (kk in seq_len(d))
-        out[ij, ] <- out[ij, ] + Aflat[(kk - 1L) * d + i, ] * Bflat[(j - 1L) * d + kk, ]
-    }
-  out
-}
-
-## batch Cholesky of d×d SPD G (flat d^2 × Nb), plus forward-solve for
-## b'G^{-1}b and log det G.  Returns list(logdet, qf, ok).
-.batch_chol_qf <- function(Gflat, bmat, d) {
-  Nb <- ncol(Gflat)
-  Lflat <- matrix(0, d * d, Nb)
-  logdet <- numeric(Nb)
-  ok <- rep(TRUE, Nb)
-  for (j in seq_len(d)) {
-    jj <- (j - 1L) * d + j
-    s <- Gflat[jj, ]
-    if (j > 1L)
-      for (kk in seq_len(j - 1L))
-        s <- s - Lflat[(kk - 1L) * d + j, ]^2
-    bad <- !is.finite(s) | s <= 0
-    ok <- ok & !bad
-    s[bad] <- 1
-    Lflat[jj, ] <- sqrt(s)
-    logdet <- logdet + log(s)
-    if (j < d)
-      for (i in (j + 1L):d) {
-        v <- Gflat[(j - 1L) * d + i, ]
-        if (j > 1L)
-          for (kk in seq_len(j - 1L))
-            v <- v - Lflat[(kk - 1L) * d + i, ] * Lflat[(kk - 1L) * d + j, ]
-        Lflat[(j - 1L) * d + i, ] <- v / Lflat[jj, ]
-      }
-  }
-  ymat <- matrix(0, d, Nb)
-  for (i in seq_len(d)) {
-    v <- bmat[i, ]
-    if (i > 1L)
-      for (kk in seq_len(i - 1L))
-        v <- v - Lflat[(kk - 1L) * d + i, ] * ymat[kk, ]
-    ymat[i, ] <- v / Lflat[(i - 1L) * d + i, ]
-  }
-  list(logdet = logdet, qf = colSums(ymat^2), ok = ok)
-}
-
-## minimum eigenvalue of d×d symmetric A (flat d^2 × Nb)
-.batch_min_eig <- function(Aflat, d) {
-  if (d == 1L) return(Aflat[1L, ])
-  if (d == 2L) {
-    a11 <- Aflat[1L, ]; a21 <- Aflat[2L, ]; a22 <- Aflat[4L, ]
-    tr <- a11 + a22; det <- a11 * a22 - a21^2
-    return((tr - sqrt(pmax(tr^2 - 4 * det, 0))) / 2)
-  }
-  Nb <- ncol(Aflat)
-  out <- numeric(Nb)
-  for (i in seq_len(Nb))
-    out[i] <- min(eigen(matrix(Aflat[, i], d, d),
-                        symmetric = TRUE, only.values = TRUE)$values)
-  out
-}
-
 ## ---- vectorised batch scoring -----------------------------------------------
-## Aflat: d^2 × Nb (vec(A_i)), bmat: d × Nb (shift vectors)
 
-.score_batch <- function(Aflat, bmat, d, gamma) {
-  Nb <- ncol(Aflat)
-  diag_idx <- seq(1L, d * d, by = d + 1L)
-  trA  <- colSums(Aflat[diag_idx, , drop = FALSE])
-  b2   <- colSums(bmat^2)
-  bAb  <- colSums(bmat * .batch_mv(Aflat, bmat, d))
-  trA2 <- colSums(Aflat^2)
-  A2   <- .batch_mm_sq(Aflat, Aflat, d)
-  trA4 <- colSums(A2^2)
-  delta <- b2 - trA
-  M     <- delta^2 / 4 + trA2 / 2 - bAb
-  rho2  <- (2 * trA4 + trA2^2) / (d * (d + 2))
-  min_a <- .batch_min_eig(Aflat, d)
-  logB_lo <- logB_hi <- rep(NA_real_, Nb)
-  for (s in c(1 / gamma, gamma)) {
-    Gflat <- (s - 1) * Aflat
-    Gflat[diag_idx, ] <- Gflat[diag_idx, ] + 1
-    cs <- .batch_chol_qf(Gflat, bmat, d)
-    lB <- -0.5 * cs$logdet + 0.5 * (s - 1) * cs$qf
-    lB[!cs$ok] <- NA_real_
-    if (s < 1) logB_lo <- lB else logB_hi <- lB
+.score_batch <- function(a_mat, d_mat, gamma) {
+  d2 <- d_mat^2
+  sum_d2 <- colSums(d2)
+  sum_a  <- colSums(a_mat)
+  sum_a2 <- colSums(a_mat^2)
+  sum_a4 <- colSums(a_mat^4)
+  sum_ad2 <- colSums(a_mat * d2)
+  delta <- sum_d2 - sum_a
+  M <- delta^2 / 4 + sum_a2 / 2 - sum_ad2
+  m <- nrow(a_mat)
+  rho2 <- (2 * sum_a4 + sum_a2^2) / (m * (m + 2))
+  min_a <- apply(a_mat, 2, min)
+  ok <- apply(a_mat > -1 / (gamma - 1), 2, all)
+  Nb <- ncol(a_mat)
+  logB_lo <- rep(NA_real_, Nb)
+  logB_hi <- rep(NA_real_, Nb)
+  if (any(ok)) {
+    s_lo <- 1 / gamma; s_hi <- gamma
+    a_ok <- a_mat[, ok, drop = FALSE]
+    d2_ok <- d2[, ok, drop = FALSE]
+    g_lo <- 1 + a_ok * (s_lo - 1)
+    g_hi <- 1 + a_ok * (s_hi - 1)
+    ok_lo <- apply(g_lo > 0, 2, all)
+    ok_hi <- apply(g_hi > 0, 2, all)
+    w_ok <- which(ok)
+    if (any(ok_lo)) {
+      gl <- g_lo[, ok_lo, drop = FALSE]
+      logB_lo[w_ok[ok_lo]] <- -0.5 * colSums(log(gl)) +
+        0.5 * (s_lo - 1) * colSums(d2_ok[, ok_lo, drop = FALSE] / gl)
+    }
+    if (any(ok_hi)) {
+      gh <- g_hi[, ok_hi, drop = FALSE]
+      logB_hi[w_ok[ok_hi]] <- -0.5 * colSums(log(gh)) +
+        0.5 * (s_hi - 1) * colSums(d2_ok[, ok_hi, drop = FALSE] / gh)
+    }
   }
   list(M = M, rho2 = rho2, min_a = min_a, logB_lo = logB_lo, logB_hi = logB_hi)
 }
@@ -284,7 +218,7 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
   R_spec <- control$R_spec; seed <- control$seed
   Mk <- rho2k <- lBm <- lBp <- mina <- matrix(NA_real_, N, K)
   dims <- integer(N); D_conflict <- rep(NA_real_, N)
-  A_kmode <- vector("list", N); M_kmode <- rep(NA_real_, N)
+  a_kmode <- vector("list", N); M_kmode <- rep(NA_real_, N)
   selinv_msg_shown <- FALSE; notes <- character(0)
   dense_threshold <- getOption("LGMdiag.dense_threshold", 5000L)
   use_dense <- n <= dense_threshold
@@ -367,8 +301,8 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
         SiFF_mats <- .gather_blocks(tr_Si, Fsets[ids],  Fsets[ids])
       }
 
-      A_store <- vector("list", length(ids))
-      b_store <- vector("list", length(ids))
+      a_store <- vector("list", length(ids))
+      d_store <- vector("list", length(ids))
 
       for (jj in seq_along(ids)) {
         i <- ids[jj]
@@ -378,12 +312,17 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
         QVV <- if (use_identity) QVV_mats[[jj]]
                else as.matrix(parts$Qprior[[k]][V, V, drop = FALSE])
 
-        ## Whitening via Cholesky of J (factorisation-invariant)
+        ## Pivot with precomputed B: skip QR, inline eigen
         QVV_s <- (QVV + t(QVV)) / 2
         J <- base::crossprod(B_i, QVV_s %*% B_i)
         J <- (J + t(J)) / 2
-        R_J <- chol(J)
-        Tv <- backsolve(R_J, tB_i, transpose = TRUE)
+        ev_J <- eigen(J, symmetric = TRUE)
+        lam <- ev_J$values
+        if (min(lam) <= 1e-12 * max(lam)) {
+          Tv <- sym_isqrt(J) %*% tB_i
+        } else {
+          Tv <- ev_J$vectors %*% (t(ev_J$vectors) / sqrt(lam)) %*% tB_i
+        }
 
         b_vec <- as.numeric(Tv %*% gk[V])
 
@@ -404,8 +343,9 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
         }
         C <- (C + t(C)) / 2
 
-        A_store[[jj]] <- diag(dims[i]) - C
-        b_store[[jj]] <- b_vec
+        ev <- eigen(C, symmetric = TRUE)
+        a_store[[jj]] <- 1 - ev$values
+        d_store[[jj]] <- as.numeric(crossprod(ev$vectors, b_vec))
       }
       if (use_identity) rm(QVV_mats, DVV_mats, DFV_mats, SiFF_mats)
 
@@ -417,14 +357,14 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
         if (!length(in_chunk)) next
         Ng <- length(in_chunk)
 
-        Aflat <- matrix(NA_real_, d_val * d_val, Ng)
-        bmat  <- matrix(NA_real_, d_val, Ng)
-        for (gi in seq_along(in_chunk)) {
-          Aflat[, gi] <- as.vector(A_store[[in_chunk[gi]]])
-          bmat[, gi]  <- b_store[[in_chunk[gi]]]
+        a_mat <- matrix(NA_real_, d_val, Ng)
+        d_mat <- matrix(NA_real_, d_val, Ng)
+        for (gi in seq_along(in_chunk))  {
+          a_mat[, gi] <- a_store[[in_chunk[gi]]]
+          d_mat[, gi] <- d_store[[in_chunk[gi]]]
         }
 
-        sc <- .score_batch(Aflat, bmat, d_val, gamma)
+        sc <- .score_batch(a_mat, d_mat, gamma)
         global_idx <- ids[in_chunk]
         Mk[global_idx, k]    <- sc$M
         rho2k[global_idx, k] <- sc$rho2
@@ -435,17 +375,13 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
         if (k == kmode) {
           for (gi in seq_along(in_chunk)) {
             i <- global_idx[gi]
-            A_kmode[[i]] <- matrix(Aflat[, gi], d_val, d_val)
+            a_kmode[[i]] <- a_mat[, gi]
             M_kmode[i] <- sc$M[gi]
-            if (sc$min_a[gi] > 1e-12) {
-              ev_A <- eigen(A_kmode[[i]], symmetric = TRUE)
-              di <- as.numeric(crossprod(ev_A$vectors, bmat[, gi]))
-              D_conflict[i] <- sum(di^2 / ev_A$values)
-            }
+            if (all(a_mat[, gi] > 1e-12)) D_conflict[i] <- sum(d_mat[, gi]^2 / a_mat[, gi])
           }
         }
       }
-      rm(A_store, b_store)
+      rm(a_store, d_store)
     }
     rm(Si, Dg)
   }
@@ -466,17 +402,14 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
   flagged <- !is.na(logBF) & BF >= flag_bf
 
   ## p_spec only for flagged blocks with rho2 above floor (Gaussian likelihood)
-  ## Eigendecompose A at modal theta only for these blocks.
   p_spec_mode <- rep(NA_real_, N)
   if (spec) {
     spec_idx <- which(flagged & rho2_mode >= rho2_floor)
     if (length(spec_idx)) {
       max_m <- max(lengths(blocks[spec_idx]))
       G_mc <- with_seed(seed, matrix(stats::rchisq(max_m * R_spec, 1), max_m))
-      for (i in spec_idx) {
-        a_i <- sort(eigen(A_kmode[[i]], symmetric = TRUE)$values)
-        p_spec_mode[i] <- sb_pspec(M_kmode[i], a_i, G = G_mc)
-      }
+      for (i in spec_idx)
+        p_spec_mode[i] <- sb_pspec(M_kmode[i], a_kmode[[i]], G = G_mc)
     }
   }
   ## S5: compute diag(D) once for n_obs_nodes
