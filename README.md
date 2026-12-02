@@ -31,6 +31,8 @@ res                    # components and flagged clusters
 summary(res)           # flagged blocks, cluster by cluster
 as.data.frame(res)     # one row per block
 sb_nodes(res)          # one row per latent node
+plot(res)              # BF strips per component
+plot(res, component = "idx")  # posterior + BF detail
 ```
 
 `control.compute = list(config = TRUE)` is required.

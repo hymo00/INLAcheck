@@ -3,6 +3,7 @@
 S3method(base::as.data.frame,strain_test)
 S3method(base::print,strain_test)
 S3method(base::summary,strain_test)
+S3method(plot,strain_test)
 export(sb_blocks_auto)
 export(sb_component_index)
 export(sb_control)
@@ -12,6 +13,21 @@ export(sb_lift)
 export(sb_nodes)
 export(strain_test)
 import(Matrix)
+importFrom(grDevices,devAskNewPage)
+importFrom(graphics,
+  abline,
+  axis,
+  legend,
+  lines,
+  mtext,
+  par,
+  plot.new,
+  points,
+  polygon,
+  rect,
+  segments,
+  title
+)
 importFrom(methods,
   as,
   new

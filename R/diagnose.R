@@ -171,8 +171,10 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
     if (is.null(fit$misc$configs))
       stop("refit with control.compute = list(config = TRUE)", call. = FALSE)
     parts <- sb_from_inla(fit)
+    inla_fit <- fit
   } else if (inherits(fit, "sb_parts")) {
     parts <- fit
+    inla_fit <- NULL
   } else {
     stop("fit must be an 'inla' object or an 'sb_parts' object", call. = FALSE)
   }
@@ -212,7 +214,8 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
       kappa_design = kappa_design, gamma = gamma,
       flag_bf = flag_bf, rho2_floor = rho2_floor,
       block_source = block_source, skipped = skipped, unassessed = unassessed,
-      notes = "no blocks could be built", contents = parts$contents),
+      notes = "no blocks could be built", contents = parts$contents,
+      component_info = .build_component_info(parts$contents, NULL, blocks, inla_fit)),
       class = "strain_test"))
   }
   R_spec <- control$R_spec; seed <- control$seed
@@ -446,6 +449,10 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
   ## Cluster table
   cl_tab <- .build_cluster_table(tab, blocks)
 
+  ## Component info for plotting
+  comp_info <- .build_component_info(parts$contents, block_component,
+                                     blocks, inla_fit)
+
   structure(list(table = tab, blocks = blocks, pivot = pivot, M_node = Mk, w = w,
                  likelihood = parts$likelihood, kappa_design = kappa_design,
                  gamma = gamma,
@@ -453,11 +460,79 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
                  clusters = cl_tab,
                  block_source = block_source, skipped = skipped,
                  unassessed = unassessed, notes = notes,
-                 contents = parts$contents),
+                 contents = parts$contents,
+                 component_info = comp_info),
             class = "strain_test")
 }
 
 ## ---- internal table builders ------------------------------------------------
+
+.build_component_info <- function(contents, block_component, blocks, inla_fit) {
+  if (is.null(contents)) return(NULL)
+  ct <- contents
+  tags <- ct$tag
+  ## Skip fixed effects (length-1 components)
+  keep <- ct$length > 1L
+  tags <- tags[keep]
+  if (!length(tags)) return(NULL)
+  starts <- ct$start[keep]; lengths_ <- ct$length[keep]
+
+  ordered_models <- c("rw1", "rw2", "crw2", "ar1", "ar", "ou", "seasonal")
+  info <- stats::setNames(vector("list", length(tags)), tags)
+
+  for (j in seq_along(tags)) {
+    tag <- tags[j]
+    comp_idx <- seq.int(starts[j], length.out = lengths_[j])
+
+    ci <- list(tag = tag, start = starts[j], length = lengths_[j])
+    ## Model type and summaries from INLA fit
+    if (!is.null(inla_fit)) {
+      sr_names <- names(inla_fit$summary.random)
+      mr <- inla_fit$model.random
+      mi <- match(tag, sr_names)
+      ci$model <- if (!is.na(mi) && mi <= length(mr)) tolower(gsub(" model$", "", mr[mi]))
+                  else NA_character_
+      sr <- tryCatch(inla_fit$summary.random[[tag]], error = function(e) NULL)
+      if (!is.null(sr)) {
+        ci$id <- sr$ID
+        ci$mean <- sr$mean
+        ci$lower <- sr[["0.025quant"]]
+        ci$upper <- sr[["0.975quant"]]
+      }
+    } else {
+      ci$model <- NA_character_
+    }
+
+    ## Component type for plotting
+    model_lc <- tolower(ci$model %||% "")
+    if (model_lc %in% ordered_models) {
+      ci$type <- "ordered"
+    } else if (identical(model_lc, "iid")) {
+      ci$type <- "iid"
+    } else {
+      ci$type <- "graph"
+    }
+
+    ## Block positions within this component
+    ci$block_idx <- integer(0)
+    ci$block_lo <- integer(0)
+    ci$block_hi <- integer(0)
+    ci$block_positions <- list()
+    if (!is.null(block_component) && length(blocks)) {
+      bidx <- which(block_component == tag)
+      if (length(bidx)) {
+        ci$block_idx <- bidx
+        positions <- lapply(blocks[bidx], function(V) V - starts[j] + 1L)
+        ci$block_lo <- vapply(positions, min, 1.0)
+        ci$block_hi <- vapply(positions, max, 1.0)
+        ci$block_positions <- positions
+      }
+    }
+
+    info[[tag]] <- ci
+  }
+  info
+}
 
 .build_node_table <- function(blocks, tab, contents) {
   all_nodes <- sort(unique(unlist(blocks)))
