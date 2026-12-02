@@ -7,3 +7,4 @@
 \.pdf$
 ^\.Rhistory$
 ^before_snapshot\.rds$
+^demo$

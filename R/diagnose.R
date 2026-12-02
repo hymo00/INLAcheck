@@ -139,8 +139,8 @@ sb_control <- function(pivot = c("auto", "marginal", "conditional"),
 #' @param rho2_floor \eqn{\rho^2} threshold below which blocks are weakly informed
 #'   and `p_spec` is set to NA (default 0.1).
 #' @param control technical settings; see [sb_control()].
-#' @return an object of class `strain_test` with `table` (per block), `nodes`
-#'   (per node), and `clusters` (per cluster).
+#' @return an object of class `strain_test` with `table` (per block) and
+#'   `clusters` (per cluster). Call [sb_nodes()] for per-node results.
 #'
 #' @section Value / reading the output:
 #' Each block gets a \emph{reading}:
@@ -608,9 +608,6 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
 
 ## ---- accessors --------------------------------------------------------------
 
-#' Per-block table from a strain_test result
-#'
-#' @param x a `strain_test` object.
 #' Node table from a strain_test result
 #'
 #' @param x a `strain_test` object.

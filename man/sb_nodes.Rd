@@ -2,7 +2,7 @@
 % Please edit documentation in R/diagnose.R
 \name{sb_nodes}
 \alias{sb_nodes}
-\title{Per-block table from a strain_test result}
+\title{Node table from a strain_test result}
 \usage{
 sb_nodes(x)
 }
@@ -13,5 +13,5 @@ sb_nodes(x)
 a data.frame with one row per covered node.
 }
 \description{
-Per-block table from a strain_test result
+Node table from a strain_test result
 }

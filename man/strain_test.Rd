@@ -38,8 +38,8 @@ and \code{p_spec} is set to NA (default 0.1).}
 \item{control}{technical settings; see \code{\link[=sb_control]{sb_control()}}.}
 }
 \value{
-an object of class \code{strain_test} with \code{table} (per block), \code{nodes}
-(per node), and \code{clusters} (per cluster).
+an object of class \code{strain_test} with \code{table} (per block) and
+\code{clusters} (per cluster). Call \code{\link[=sb_nodes]{sb_nodes()}} for per-node results.
 }
 \description{
 Check latent Gaussianity of a fitted INLA model
