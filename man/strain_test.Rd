@@ -60,7 +60,7 @@ Key per-block quantities:
 \item{BF}{Bayes factor of the reciprocal scale mixture against the fitted
 model; flagged at \code{flag_bf}.}
 \item{rho2}{How much the data inform the block.}
-\item{p_cert}{Conservative p-value valid for every likelihood.}
+\item{p_univ}{Conservative p-value valid for every likelihood.}
 \item{kappa_hat}{Attenuated excess kurtosis, for comparing blocks.}
 \item{p_spec}{Gaussian likelihoods only, computed only for flagged blocks
 (BF \eqn{\ge} \code{flag_bf}); \code{NA} for all others.}

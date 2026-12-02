@@ -17,7 +17,7 @@ Scoring uses eigen() per block on purpose. An eigen-free version gave only ~10% 
 
 ## What this is
 
-LGMdiag is an R package providing diagnostics for latent Gaussian models (LGMs). Version 1 implements a single diagnostic: a refit-free, factorization-invariant check of latent Gaussianity (`strain_test()`), following the **v17 construction document**. The input is one Gaussian fit (from INLA or any Gaussian approximation); the output is per-block statistics: M, kappa_hat, rho2, p_cert, Bayes factor, and (Gaussian likelihood only) pbar_spec.
+LGMdiag is an R package providing diagnostics for latent Gaussian models (LGMs). Version 1 implements a single diagnostic: a refit-free, factorization-invariant check of latent Gaussianity (`strain_test()`), following the **v17 construction document**. The input is one Gaussian fit (from INLA or any Gaussian approximation); the output is per-block statistics: M, kappa_hat, rho2, p_univ, Bayes factor, and (Gaussian likelihood only) pbar_spec.
 
 ## Build and test commands
 
@@ -53,7 +53,7 @@ The package follows the v17 construction document step by step. Each R file maps
 
 3. **`score.R`** -- v17 Steps 2-3. M, kappa_hat, rho2 from the eigenvalues (a, d). Pure arithmetic on the eigen-quantities.
 
-4. **`calibration.R`** -- v17 Steps 4-5. `sb_pcert()` (conservative certificate, any likelihood, closed-form via stop-loss/Markov) and `sb_pspec()` (spectral p-value, Gaussian likelihood only, Monte Carlo for non-isotropic spectra).
+4. **`calibration.R`** -- v17 Steps 4-5. `sb_puniv()` (conservative certificate, any likelihood, closed-form via stop-loss/Markov) and `sb_pspec()` (spectral p-value, Gaussian likelihood only, Monte Carlo for non-isotropic spectra).
 
 5. **`bayesfactor.R`** -- v17 Step 7. `sb_logB(s, a, d)` and the reciprocal-mixture BF. The integrity check guards against MGF divergence.
 
@@ -71,7 +71,7 @@ The package follows the v17 construction document step by step. Each R file maps
 
 - **Factorization invariance**: M is the same regardless of which square root of Q_VV is used as the whitening map (any T with T T' = Q_VV^{-1} gives the same result).
 - **The posterior covariance is never formed explicitly.** All access goes through `sb_sigma_times(parts, k, B)` which solves with the stored Cholesky factor and applies kriging correction for constraints.
-- **pbar_spec is only computed when `parts$likelihood == "gaussian"`** (v17 Sec. studyB). Non-Gaussian likelihoods get only p_cert and the BF.
+- **pbar_spec is only computed when `parts$likelihood == "gaussian"`** (v17 Sec. studyB). Non-Gaussian likelihoods get only p_univ and the BF.
 - **The extension uses the conditional pivot exclusively**, even when the main diagnostic used the marginal one, because only the conditional pivot leaves the exterior law unchanged under the lift.
 - **Adjacent or overlapping blocks are merged** before the extension's conjugate tilt (the product of tilts requires non-adjacency).
 - **`with_seed()` isolates Monte Carlo** from the caller's RNG state.
@@ -81,7 +81,7 @@ The package follows the v17 construction document step by step. Each R file maps
 Tests use independent oracles (in `helper-oracles.R`) that compute the same quantities by a different route -- dense linear algebra, moment formulas, Laguerre recursion, Monte Carlo -- so agreement is a real cross-check, not code compared with itself.
 
 - `test-1-statistic.R` -- pivot, M, factorization invariance, admissibility, constraints
-- `test-2-calibration.R` -- p_cert, p_spec, null sizes
+- `test-2-calibration.R` -- p_univ, p_spec, null sizes
 - `test-3-bayesfactor.R` -- gamma, log B(s), integrity check, e-value property
 - `test-4-extension.R` -- lift, tilt, merging, handoff, degeneracy, generic3, constrained extension
 - `test-5-workflow.R` -- end-to-end: planted shock detection, hyperparameter integration, scale check

@@ -73,9 +73,9 @@
   list(M = M, rho2 = rho2, min_a = min_a, logB_lo = logB_lo, logB_hi = logB_hi)
 }
 
-## ---- p_cert spline interpolation -------------------------------------------
+## ---- p_univ spline interpolation -------------------------------------------
 
-.pcert_interp <- function(Mbar, dims) {
+.puniv_interp <- function(Mbar, dims) {
   p <- rep(1, length(Mbar))
   pos <- Mbar > 0 & is.finite(Mbar)
   if (!any(pos)) return(p)
@@ -89,7 +89,7 @@
     M_hi <- max(M_sel) * 2
     if (M_lo >= M_hi) M_hi <- M_lo * 10
     grid <- exp(seq(log(M_lo), log(M_hi), length.out = 400L))
-    p_grid <- vapply(grid, function(M) sb_pcert(M, d), 1)
+    p_grid <- vapply(grid, function(M) sb_puniv(M, d), 1)
     idx <- findInterval(M_sel, grid)
     idx[idx < 1L] <- 1L
     p[sel] <- p_grid[idx]
@@ -157,7 +157,7 @@ sb_control <- function(pivot = c("auto", "marginal", "conditional"),
 #'   \item{BF}{Bayes factor of the reciprocal scale mixture against the fitted
 #'     model; flagged at `flag_bf`.}
 #'   \item{rho2}{How much the data inform the block.}
-#'   \item{p_cert}{Conservative p-value valid for every likelihood.}
+#'   \item{p_univ}{Conservative p-value valid for every likelihood.}
 #'   \item{kappa_hat}{Attenuated excess kurtosis, for comparing blocks.}
 #'   \item{p_spec}{Gaussian likelihoods only, computed only for flagged blocks
 #'     (BF \eqn{\ge} `flag_bf`); `NA` for all others.}
@@ -214,7 +214,7 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
     empty_tab <- data.frame(block = integer(0), m = integer(0), size = integer(0),
       boundary = integer(0), M = numeric(0), kappa_hat = numeric(0),
       rho2 = numeric(0), rho2_mode = numeric(0), min_a = numeric(0),
-      p_cert = numeric(0), logBF = numeric(0),
+      p_univ = numeric(0), logBF = numeric(0),
       bf_ok = logical(0), logB_minus = numeric(0), logB_plus = numeric(0),
       D_conflict = numeric(0), n_obs_nodes = integer(0),
       reading = character(0), flagged = logical(0), stringsAsFactors = FALSE)
@@ -417,7 +417,7 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
     boundary = vapply(blocks, function(V) length(sb_boundary(adj, V)), 1L),
     M = Mbar, kappa_hat = sb_kappa(Mbar, dims), rho2 = as.numeric(rho2k %*% w),
     rho2_mode = rho2_mode, min_a = apply(mina, 1, min),
-    p_cert = .pcert_interp(Mbar, dims),
+    p_univ = .puniv_interp(Mbar, dims),
     logBF = logBF, bf_ok = ok, logB_minus = logB_minus, logB_plus = logB_plus,
     D_conflict = D_conflict, n_obs_nodes = n_obs_nodes,
     reading = reading, flagged = flagged,
@@ -425,10 +425,10 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
   if (!is.null(block_component)) tab$component <- block_component
   if (spec) tab$p_spec <- p_spec_mode
 
-  ## Exact p_cert for flagged blocks (spline interpolation used elsewhere)
+  ## Exact p_univ for flagged blocks (spline interpolation used elsewhere)
   flagged_idx <- which(flagged)
   if (length(flagged_idx))
-    tab$p_cert[flagged_idx] <- mapply(sb_pcert, Mbar[flagged_idx], dims[flagged_idx])
+    tab$p_univ[flagged_idx] <- mapply(sb_puniv, Mbar[flagged_idx], dims[flagged_idx])
 
   ## Clusters over flagged blocks
   tab$cluster <- NA_integer_
@@ -574,7 +574,7 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
   if (!length(cl_ids)) return(data.frame(
     cluster = integer(0), component = character(0), n_blocks = integer(0),
     best_block = integer(0), peak_node = integer(0),
-    rho2 = numeric(0), kappa_hat = numeric(0), p_cert = numeric(0), BF = numeric(0),
+    rho2 = numeric(0), kappa_hat = numeric(0), p_univ = numeric(0), BF = numeric(0),
     stringsAsFactors = FALSE))
   bf_vec <- exp(tab$logBF)
   node_bf <- sb_node_max_bf(blocks, bf_vec, max(unlist(blocks)))
@@ -588,7 +588,7 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
     data.frame(cluster = cid, component = comp, nodes = nodes_str,
                n_blocks = length(idx), best_block = best, peak_node = peak,
                rho2 = tab$rho2_mode[best], kappa_hat = tab$kappa_hat[best],
-               p_cert = tab$p_cert[best], BF = exp(tab$logBF[best]),
+               p_univ = tab$p_univ[best], BF = exp(tab$logBF[best]),
                stringsAsFactors = FALSE)
   })
   do.call(rbind, rows)
@@ -628,7 +628,7 @@ as.data.frame.strain_test <- function(x, ..., component = NULL, flagged = NULL,
     nodes     = vapply(x$blocks[seq_len(N)], .compact_range, ""),
     BF        = exp(tab$logBF),
     rho2      = tab$rho2,
-    p_cert    = tab$p_cert,
+    p_univ    = tab$p_univ,
     reading   = tab$reading,
     cluster   = tab$cluster,
     kappa_hat = tab$kappa_hat,
@@ -637,7 +637,7 @@ as.data.frame.strain_test <- function(x, ..., component = NULL, flagged = NULL,
   if (full) {
     tech <- c("m", "size", "n_obs_nodes", "rho2_mode", "M",
               "logBF", "logB_minus", "logB_plus", "min_a", "D_conflict")
-    already <- c("block", "component", "rho2", "p_cert", "reading",
+    already <- c("block", "component", "rho2", "p_univ", "reading",
                  "cluster", "kappa_hat", "p_spec")
     extra <- setdiff(names(tab), c(already, tech))
     for (nm in c(intersect(tech, names(tab)), extra)) out[[nm]] <- tab[[nm]]
@@ -684,7 +684,7 @@ as.data.frame.strain_test <- function(x, ..., component = NULL, flagged = NULL,
 
 .fmt_rho2 <- function(r) ifelse(is.na(r), "NA", sprintf("%.2f", r))
 
-.fmt_pcert <- function(p) {
+.fmt_puniv <- function(p) {
   ifelse(is.na(p), "NA", ifelse(p < 0.001, "<0.001", sprintf("%.3f", p)))
 }
 
@@ -805,7 +805,7 @@ print.strain_test <- function(x, ...) {
   cat("\n")
   if (n_flagged > 0 && nrow(cl_tab) > 0) {
     cat(.sb_rule(sprintf("Flagged clusters (BF %s %g)", ge_sym, x$flag_bf)), "\n")
-    headers <- c("#", "Component", "Nodes", "Best block", "BF", "rho2", "p_cert")
+    headers <- c("#", "Component", "Nodes", "Best block", "BF", "rho2", "p_univ")
     align   <- c("r", "l", "l", "l", "r", "r", "r")
     ord <- order(cl_tab$BF, decreasing = TRUE)
     rows <- list()
@@ -816,7 +816,7 @@ print.strain_test <- function(x, ...) {
       bi <- cl_tab$best_block[i]
       r <- c(as.character(cl_tab$cluster[i]), comp_str, cl_nodes, best_nodes,
              .fmt_bf(cl_tab$BF[i]), .fmt_rho2(tab$rho2[bi]),
-             .fmt_pcert(tab$p_cert[bi]))
+             .fmt_puniv(tab$p_univ[bi]))
       attr(r, "style") <- "red"
       rows <- c(rows, list(r))
     }
@@ -875,7 +875,7 @@ summary.strain_test <- function(object, ...) {
     bf_vec <- exp(tab$logBF[bidx])
     bidx <- bidx[order(bf_vec, decreasing = TRUE)]
 
-    headers <- c("Block", "Nodes", "BF", "rho2", "p_cert")
+    headers <- c("Block", "Nodes", "BF", "rho2", "p_univ")
     align   <- c("r", "l", "r", "r", "r")
     if (spec) { headers <- c(headers, "p_spec"); align <- c(align, "r") }
     headers <- c(headers, "kappa_hat"); align <- c(align, "r")
@@ -885,7 +885,7 @@ summary.strain_test <- function(object, ...) {
       block_nodes <- .sb_range_str(object$blocks[[bi]])
       r <- c(as.character(tab$block[bi]), block_nodes,
              .fmt_bf(exp(tab$logBF[bi])), .fmt_rho2(tab$rho2[bi]),
-             .fmt_pcert(tab$p_cert[bi]))
+             .fmt_puniv(tab$p_univ[bi]))
       if (spec) r <- c(r, .fmt_pspec(tab$p_spec[bi]))
       r <- c(r, .fmt_kappa(tab$kappa_hat[bi]))
       attr(r, "style") <- "red"
@@ -893,7 +893,7 @@ summary.strain_test <- function(object, ...) {
       d <- data.frame(block = tab$block[bi],
                       nodes = .compact_range(object$blocks[[bi]]),
                       BF = exp(tab$logBF[bi]), rho2 = tab$rho2[bi],
-                      p_cert = tab$p_cert[bi], stringsAsFactors = FALSE)
+                      p_univ = tab$p_univ[bi], stringsAsFactors = FALSE)
       if (spec) d$p_spec <- tab$p_spec[bi]
       d$kappa_hat <- tab$kappa_hat[bi]
       block_data <- c(block_data, list(d))

@@ -19,7 +19,7 @@ sb_kappa <- function(M, m) 12 * M / (m * (m + 2))
 
 ## ---- calibration ------------------------------------------------------------
 ##
-## p_cert. M is a conditional expectation of S_m(Q), Q ~ chi^2_m, so
+## p_univ. M is a conditional expectation of S_m(Q), Q ~ chi^2_m, so
 ## M <=_cx S_m(Q) for every likelihood. Markov on the stop-loss
 ## transform gives  P_0(M >= c) <= inf_{t<c} E(S - t)_+ / (c - t).
 ## At the optimum t*, d/dt of the bound is 0, i.e. SL(t*) = (c - t*) P(S > t*),
@@ -64,7 +64,7 @@ sb_stoploss <- function(t, m) {
 }
 
 #' @noRd
-sb_pcert <- function(M, m) {
+sb_puniv <- function(M, m) {
   if (!is.finite(M) || M <= 0) return(1)
   lo <- -(m + 2) / 2                            # S_m >= lo almost surely
   f <- function(t) sb_stoploss(t, m) + (t - M) * sb_score_tail(t, m)

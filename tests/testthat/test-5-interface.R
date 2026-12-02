@@ -98,7 +98,7 @@ test_that("as.data.frame columns and full mode", {
   pr$contents <- list(tag = "idx", start = 1L, length = n)
   res <- strain_test(pr, test_windows(1:n, 4))
   df <- as.data.frame(res)
-  expected_cols <- c("block", "component", "nodes", "BF", "rho2", "p_cert",
+  expected_cols <- c("block", "component", "nodes", "BF", "rho2", "p_univ",
                      "reading", "cluster", "kappa_hat", "p_spec")
   expect_equal(names(df), expected_cols)
   expect_true(is.character(df$nodes))

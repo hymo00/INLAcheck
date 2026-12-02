@@ -95,7 +95,7 @@ test_that("spectral null law", {
   a <- c(0.1, 0.4, 0.7, 0.9); Z <- matrix(rchisq(4e6, 1), 4)
   Ms <- colSums(a * (Z - 1))^2 / 4 - colSums(a^2 * Z) + sum(a^2) / 2
   expect_lt(abs(sb_pspec(0.8, a, R = 4e5) - mean(Ms >= 0.8)), 3e-3)
-  ## Null sizes on AR(1): p_cert <= alpha, p_spec ~ alpha
+  ## Null sizes on AR(1): p_univ <= alpha, p_spec ~ alpha
   set.seed(14)
   n <- 80; Q <- ar1(n, 0.8, 2); V <- 38:41; R <- chol(as.matrix(Q))
   G <- matrix(rchisq(4 * 2e4, 1), 4); nrep <- 3000
@@ -104,18 +104,18 @@ test_that("spectral null law", {
     y <- backsolve(R, rnorm(n)) + rnorm(n)
     cr <- sb_block_core(gauss_parts(Q, y, 1), V)
     M0 <- sb_M_node(cr$a, cr$d)
-    pc[r] <- sb_pcert(M0, 4); ps[r] <- sb_pspec(M0, cr$a, G = G)
+    pc[r] <- sb_puniv(M0, 4); ps[r] <- sb_pspec(M0, cr$a, G = G)
   }
   se <- function(p) 2.5 * sqrt(p * (1 - p) / nrep)
   expect_lte(mean(pc <= .05), .05 + se(.05))
   expect_lt(abs(mean(ps <= .05) - .05), se(.05))
 })
 
-test_that("p_cert against its exact definition", {
-  ## At the critical value, p_cert = alpha
+test_that("p_univ against its exact definition", {
+  ## At the critical value, p_univ = alpha
   for (m in c(1, 5, 20)) for (al in c(.05, .01))
-    expect_lt(abs(sb_pcert(crit_upper(m, al), m) - al), 1e-6)
-  expect_lt(abs(sb_pcert(11, 5) - 0.0492), 5e-4)
+    expect_lt(abs(sb_puniv(crit_upper(m, al), m) - al), 1e-6)
+  expect_lt(abs(sb_puniv(11, 5) - 0.0492), 5e-4)
   ## Stop-loss and expected shortfall agree with Monte Carlo
   set.seed(10)
   for (m in c(1, 5)) {
@@ -132,8 +132,8 @@ test_that("p_cert against its exact definition", {
   ## Step lookup is conservative: p_interp >= p_exact, overshoot bounded
   for (d in c(3L, 5L)) {
     M_vals <- exp(seq(log(0.01), log(100), length.out = 200))
-    p_interp <- .pcert_interp(M_vals, rep(d, length(M_vals)))
-    p_exact <- vapply(M_vals, sb_pcert, 1, m = d)
+    p_interp <- .puniv_interp(M_vals, rep(d, length(M_vals)))
+    p_exact <- vapply(M_vals, sb_puniv, 1, m = d)
     pos <- p_exact > 0 & p_interp > 0
     if (any(pos)) {
       expect_true(all(p_interp[pos] >= p_exact[pos] - 1e-12))
