@@ -36,8 +36,6 @@ sb_fit_parts <- function(Qprior, Qpost, mu, weights, mu0 = NULL, constr = NULL,
   as_sym <- function(Q) Matrix::forceSymmetric(methods::as(Q, "CsparseMatrix"))
   Qprior <- lapply(Qprior, as_sym)
   Qpost  <- lapply(Qpost, as_sym)
-  ## One sparse Cholesky per node, shared by every block.
-  factors <- lapply(Qpost, function(P) Matrix::Cholesky(P, LDL = FALSE, super = NA))
 
   ## Data curvature D_k = Qpost - Qprior per node (sparse; nonzero where obs load).
   D <- lapply(seq_len(K), function(k) {
@@ -46,7 +44,6 @@ sb_fit_parts <- function(Qprior, Qpost, mu, weights, mu0 = NULL, constr = NULL,
     Matrix::forceSymmetric(Matrix::drop0(raw, tol = thr))
   })
 
-  kriging <- NULL
   if (!is.null(constr)) {
     constr <- as.matrix(constr)
     if (ncol(constr) != n) stop("constr must have n = ", n, " columns", call. = FALSE)
@@ -58,29 +55,25 @@ sb_fit_parts <- function(Qprior, Qpost, mu, weights, mu0 = NULL, constr = NULL,
         stop("node ", k, ": the posterior mean violates the constraints; supply a ",
              "feasible mu0 and a constrained posterior mean", call. = FALSE)
     }
-    ## Sigma_c = Sigma - Sigma A' (A Sigma A')^{-1} A Sigma ; store the pieces.
-    kriging <- lapply(factors, function(f) {
-      SAt <- as.matrix(Matrix::solve(f, t(constr)))
-      list(SAt = SAt, ASAt_inv = solve(constr %*% SAt))
-    })
   }
-  structure(list(Qprior = Qprior, Qpost = Qpost, factors = factors, D = D,
+  structure(list(Qprior = Qprior, Qpost = Qpost, D = D,
                  mu = lapply(mu, as.numeric), mu0 = lapply(mu0, as.numeric),
                  w = weights / sum(weights), K = K, n = n,
-                 constr = constr, kriging = kriging, theta = theta,
+                 constr = constr, theta = theta,
                  likelihood = tolower(likelihood)),
             class = "sb_parts")
 }
 
-#' Sigma_c %*% B at node k: posterior covariance times a matrix, using the
-#' stored Cholesky factor and the kriging correction when constraints exist.
-#' This is the only place the posterior covariance is touched.
+#' Sigma_c %*% B at node k: posterior covariance times a matrix via a
+#' Cholesky solve, with kriging correction when constraints exist.
+#' Only used in the INLA-unavailable fallback; the Cholesky is computed on the fly.
 #' @noRd
 sb_sigma_times <- function(parts, k, B) {
-  out <- as.matrix(Matrix::solve(parts$factors[[k]], B))
-  if (!is.null(parts$kriging)) {
-    kr <- parts$kriging[[k]]
-    out <- out - kr$SAt %*% (kr$ASAt_inv %*% crossprod(kr$SAt, as.matrix(B)))
+  f <- Matrix::Cholesky(parts$Qpost[[k]], LDL = FALSE, super = NA)
+  out <- as.matrix(Matrix::solve(f, B))
+  if (!is.null(parts$constr)) {
+    SAt <- as.matrix(Matrix::solve(f, t(parts$constr)))
+    out <- out - SAt %*% solve(parts$constr %*% SAt, crossprod(SAt, as.matrix(B)))
   }
   out
 }
@@ -118,12 +111,16 @@ sb_augmented_pattern <- function(P, Fsets, MF = NULL) {
 #' Selected inverse: Sigma on the augmented pattern of P, via INLA::inla.qinv.
 #' @param P posterior precision at one node (symmetric sparse).
 #' @param Fsets list of integer vectors (one F(V) per block).
+#' @param constr optional constraint matrix (nc x n); when present, inla.qinv
+#'   returns the kriging-corrected Sigma_c entries directly.
 #' @return a CsparseMatrix (symmetric), or NULL if INLA is not available.
 #' @noRd
-sb_selinv <- function(P, Fsets, MF = NULL) {
+sb_selinv <- function(P, Fsets, MF = NULL, constr = NULL) {
   if (!requireNamespace("INLA", quietly = TRUE)) return(NULL)
   P_aug <- sb_augmented_pattern(P, Fsets, MF = MF)
-  tryCatch(methods::as(INLA::inla.qinv(P_aug), "CsparseMatrix"),
+  constr_arg <- if (!is.null(constr))
+    list(A = constr, e = rep(0, nrow(constr)))
+  tryCatch(methods::as(INLA::inla.qinv(P_aug, constr = constr_arg), "CsparseMatrix"),
            error = function(e) NULL)
 }
 

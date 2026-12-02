@@ -201,7 +201,8 @@ sb_iid_partition <- function(idx, seed) {
 
 #' Correlation-based blocks for one latent component (LGOCV).
 #' @noRd
-sb_blocks_lgocv <- function(parts, tag, d_target = 3L, seed = 1L) {
+sb_blocks_lgocv <- function(parts, tag, d_target = 3L, seed = 1L,
+                            source = "prior") {
   idx <- sb_component_index(parts, tag)
   n_comp <- length(idx)
   Q_comp <- sb_lgocv_Q(parts, idx)
@@ -210,7 +211,7 @@ sb_blocks_lgocv <- function(parts, tag, d_target = 3L, seed = 1L) {
   if (!length(Q_off@x)) {
     blocks <- sb_iid_partition(idx, seed)
     info <- data.frame(m = lengths(blocks), rank_C = 0L, d = lengths(blocks))
-    return(structure(blocks, seed = seed, info = info))
+    return(structure(blocks, seed = seed, info = info, source = source))
   }
   constr_comp <- if (!is.null(parts$constr)) parts$constr[, idx, drop = FALSE] else NULL
   constr_dense <- if (!is.null(constr_comp)) as.matrix(constr_comp) else NULL
@@ -223,49 +224,66 @@ sb_blocks_lgocv <- function(parts, tag, d_target = 3L, seed = 1L) {
   ## ---- Step 1: selected inverse on hop2 pattern (one call) ------------------
   hop2 <- sb_2hop_sets(Q_comp)
 
-  intrinsic <- FALSE
-  chol_Q <- withCallingHandlers(
-    tryCatch(Matrix::Cholesky(Q_comp, LDL = FALSE, super = NA),
-             error = function(e) { intrinsic <<- TRUE; NULL }),
-    warning = function(w) {
-      if (grepl("not positive definite", conditionMessage(w))) {
-        intrinsic <<- TRUE; invokeRestart("muffleWarning")
-      }
-    })
-  if (intrinsic) {
-    eps <- 1e-8 * mean(Matrix::diag(Q_comp))
-    Q_reg <- Q_comp + Matrix::Diagonal(n_comp, eps)
-    chol_Q <- Matrix::Cholesky(Q_reg, LDL = FALSE, super = NA)
+  if (source == "posterior") {
+    ## Posterior correlations from MARGINAL Sigma_post = Qpost^{-1} (full model)
+    kmode <- which.max(parts$w)
+    hop2_global <- lapply(hop2, function(h) idx[h])
+    Si_full <- sb_selinv(parts$Qpost[[kmode]], hop2_global, constr = parts$constr)
+    if (is.null(Si_full))
+      stop("sb_selinv failed; INLA's inla.qinv may not be available", call. = FALSE)
+    sig_diag <- as.numeric(Si_full[cbind(idx, idx)])
+    sig_diag <- pmax(sig_diag, 0)
+    sig_diag[sig_diag < 1e-15] <- 1
+    Si <- Si_full; kr <- NULL
+  } else {
+    intrinsic <- FALSE
+    chol_Q <- withCallingHandlers(
+      tryCatch(Matrix::Cholesky(Q_comp, LDL = FALSE, super = NA),
+               error = function(e) { intrinsic <<- TRUE; NULL }),
+      warning = function(w) {
+        if (grepl("not positive definite", conditionMessage(w))) {
+          intrinsic <<- TRUE; invokeRestart("muffleWarning")
+        }
+      })
+    if (intrinsic) {
+      eps <- 1e-8 * mean(Matrix::diag(Q_comp))
+      Q_reg <- Q_comp + Matrix::Diagonal(n_comp, eps)
+      chol_Q <- Matrix::Cholesky(Q_reg, LDL = FALSE, super = NA)
+    }
+    Q_prec <- if (intrinsic) Q_reg else Q_comp
+    kr <- NULL
+    if (intrinsic && !is.null(constr_dense) && any(constr_dense != 0)) {
+      Ct <- t(constr_dense)
+      SCt <- as.matrix(Matrix::solve(chol_Q, Ct))
+      kr <- list(SCt = SCt, CSCt_inv = solve(crossprod(Ct, SCt)))
+    }
+    Si <- sb_selinv(Q_prec, hop2)
+    if (is.null(Si))
+      stop("sb_selinv failed; INLA's inla.qinv may not be available", call. = FALSE)
+    sig_diag <- Matrix::diag(Si)
+    H <- NULL
+    if (!is.null(kr)) {
+      H <- kr$SCt %*% kr$CSCt_inv
+      sig_diag <- sig_diag - rowSums(H * kr$SCt)
+    }
+    sig_diag <- pmax(sig_diag, 0)
+    sig_diag[sig_diag < 1e-15] <- 1
   }
-  Q_prec <- if (intrinsic) Q_reg else Q_comp
-  kr <- NULL
-  if (intrinsic && !is.null(constr_dense) && any(constr_dense != 0)) {
-    Ct <- t(constr_dense)
-    SCt <- as.matrix(Matrix::solve(chol_Q, Ct))
-    kr <- list(SCt = SCt, CSCt_inv = solve(crossprod(Ct, SCt)))
-  }
-
-  Si <- sb_selinv(Q_prec, hop2)
-  if (is.null(Si))
-    stop("sb_selinv failed; INLA's inla.qinv may not be available", call. = FALSE)
-  sig_diag <- Matrix::diag(Si)
-  H <- NULL
-  if (!is.null(kr)) {
-    H <- kr$SCt %*% kr$CSCt_inv
-    sig_diag <- sig_diag - rowSums(H * kr$SCt)
-  }
-  sig_diag <- pmax(sig_diag, 0)
-  sig_diag[sig_diag < 1e-15] <- 1
 
   ## ---- Step 2: all correlations vectorised (one S4 dispatch) ----------------
   hop2_no_self <- lapply(seq_len(n_comp), function(i) hop2[[i]][hop2[[i]] != i])
   n_nbrs <- lengths(hop2_no_self)
   pair_i <- rep(seq_len(n_comp), n_nbrs)
   pair_j <- unlist(hop2_no_self, use.names = FALSE)
-  sigma_ij <- as.numeric(Si[cbind(pair_i, pair_j)])
-  if (!is.null(kr))
-    sigma_ij <- sigma_ij - rowSums(H[pair_i, , drop = FALSE] *
-                                     kr$SCt[pair_j, , drop = FALSE])
+  if (source == "posterior") {
+    gi <- idx[pair_i]; gj <- idx[pair_j]
+    sigma_ij <- as.numeric(Si_full[cbind(gi, gj)])
+  } else {
+    sigma_ij <- as.numeric(Si[cbind(pair_i, pair_j)])
+    if (!is.null(kr))
+      sigma_ij <- sigma_ij - rowSums(H[pair_i, , drop = FALSE] *
+                                       kr$SCt[pair_j, , drop = FALSE])
+  }
   r_abs <- abs(sigma_ij) / sqrt(sig_diag[pair_i] * sig_diag[pair_j])
 
   ## ---- Step 3: sorted neighbor lists (one order + split) --------------------
@@ -292,19 +310,32 @@ sb_blocks_lgocv <- function(parts, tag, d_target = 3L, seed = 1L) {
       hop3_sets[[s]] <- c(hop3_sets[[s]], rj[k])
     }
     for (s in short) hop3_sets[[s]] <- unique(hop3_sets[[s]])
-    Si3 <- sb_selinv(Q_prec, hop3_sets)
+    if (source == "posterior") {
+      hop3_global <- lapply(hop3_sets, function(h) if (length(h)) idx[h] else integer(0))
+      Si3 <- sb_selinv(parts$Qpost[[kmode]], hop3_global, constr = parts$constr)
+    } else {
+      Si3 <- sb_selinv(Q_prec, hop3_sets)
+    }
     if (!is.null(Si3)) {
-      sig3 <- Matrix::diag(Si3)
-      if (!is.null(kr)) sig3 <- sig3 - rowSums(H * kr$SCt)
+      if (source == "posterior") {
+        sig3 <- as.numeric(Si3[cbind(idx, idx)])
+      } else {
+        sig3 <- Matrix::diag(Si3)
+        if (!is.null(kr)) sig3 <- sig3 - rowSums(H * kr$SCt)
+      }
       sig3 <- pmax(sig3, 0); sig3[sig3 < 1e-15] <- 1
       h3_no_self <- lapply(short, function(i) {
         h <- hop3_sets[[i]]; h[h != i]
       })
       p3_i <- rep(short, lengths(h3_no_self))
       p3_j <- unlist(h3_no_self, use.names = FALSE)
-      s3 <- as.numeric(Si3[cbind(p3_i, p3_j)])
-      if (!is.null(kr))
-        s3 <- s3 - rowSums(H[p3_i, , drop = FALSE] * kr$SCt[p3_j, , drop = FALSE])
+      if (source == "posterior") {
+        s3 <- as.numeric(Si3[cbind(idx[p3_i], idx[p3_j])])
+      } else {
+        s3 <- as.numeric(Si3[cbind(p3_i, p3_j)])
+        if (!is.null(kr))
+          s3 <- s3 - rowSums(H[p3_i, , drop = FALSE] * kr$SCt[p3_j, , drop = FALSE])
+      }
       r3 <- abs(s3) / sqrt(sig3[p3_i] * sig3[p3_j])
       ord3 <- order(p3_i, -r3, p3_j)
       h3_sorted <- split(p3_j[ord3], p3_i[ord3])
@@ -400,23 +431,22 @@ sb_blocks_lgocv <- function(parts, tag, d_target = 3L, seed = 1L) {
   ## Coverage sweep: merge uncovered nodes into a graph neighbour's block.
   ## Nodes whose piece has no graph neighbour in any block (islands) are
   ## left unassessed rather than dumped into an unrelated block.
-  covered <- logical(n_comp)
-  for (bl in raw) covered[bl] <- TRUE
-  uncov <- which(!covered)
+  owner <- integer(n_comp)
+  for (bi in seq_len(n_raw)) owner[raw[[bi]]] <- bi
+  uncov <- which(owner == 0L)
   unassessed <- integer(0)
   if (length(uncov)) {
     adj_comp <- sb_adjacency(Q_comp)
     for (u in uncov) {
-      nbrs <- adj_comp[[u]]
-      dest <- 0L
-      for (bi in seq_len(n_raw)) {
-        if (any(raw[[bi]] %in% nbrs)) { dest <- bi; break }
-      }
-      if (dest > 0L) {
-        raw[[dest]] <- sort(unique(c(raw[[dest]], u)))
-        rc <- sb_constr_rank(constr_comp, raw[[dest]])
-        raw_info[[dest]] <- list(m = length(raw[[dest]]), rank_C = rc,
-                                 d = length(raw[[dest]]) - rc)
+      nbr_owners <- owner[adj_comp[[u]]]
+      dest <- nbr_owners[nbr_owners > 0L]
+      if (length(dest)) {
+        bi <- dest[1L]
+        raw[[bi]] <- sort(unique(c(raw[[bi]], u)))
+        owner[u] <- bi
+        rc <- sb_constr_rank(constr_comp, raw[[bi]])
+        raw_info[[bi]] <- list(m = length(raw[[bi]]), rank_C = rc,
+                                d = length(raw[[bi]]) - rc)
       } else {
         unassessed <- c(unassessed, u)
       }
@@ -434,7 +464,8 @@ sb_blocks_lgocv <- function(parts, tag, d_target = 3L, seed = 1L) {
   unassessed_global <- if (length(unassessed)) idx[unassessed] else integer(0)
   structure(blocks, seed = seed, info = info,
             centres = block_centres,
-            unassessed = unassessed_global)
+            unassessed = unassessed_global,
+            source = source)
 }
 
 #' Automatic LGOCV blocks for every latent component
@@ -448,11 +479,13 @@ sb_blocks_lgocv <- function(parts, tag, d_target = 3L, seed = 1L) {
 #'
 #' @param parts an `sb_parts` object with `contents`.
 #' @param d_target minimum free directions per block (default 3).
+#' @param source `"prior"` (default) grows blocks from prior correlations;
+#'   `"posterior"` uses marginal posterior correlations from the full model.
 #' @param seed RNG seed for the iid shortcut.
 #' @return a list of integer vectors with attributes `component` (tag per block),
-#'   `centres`, `info`, `theta_source`, `seed`.
+#'   `centres`, `info`, `theta_source`, `seed`, `source`.
 #' @export
-sb_blocks_auto <- function(parts, d_target = 3L, seed = 1L) {
+sb_blocks_auto <- function(parts, d_target = 3L, source = "prior", seed = 1L) {
   if (inherits(parts, "inla")) parts <- sb_from_inla(parts)
   ct <- parts$contents
   if (is.null(ct)) stop("parts$contents is NULL; set it or supply blocks manually", call. = FALSE)
@@ -475,7 +508,7 @@ sb_blocks_auto <- function(parts, d_target = 3L, seed = 1L) {
   for (j in which(!skip)) {
     tag <- ct$tag[j]
     bl <- tryCatch(
-      sb_blocks_lgocv(parts, tag, d_target = d_target, seed = seed),
+      sb_blocks_lgocv(parts, tag, d_target = d_target, seed = seed, source = source),
       error = function(e) {
         skipped[tag] <<- conditionMessage(e)
         message("sb_blocks_auto: skipping '", tag, "': ", conditionMessage(e))
@@ -498,13 +531,13 @@ sb_blocks_auto <- function(parts, d_target = 3L, seed = 1L) {
   if (!length(all_blocks)) {
     return(structure(list(), component = character(0), centres = list(),
                      info = data.frame(m = integer(0), rank_C = integer(0), d = integer(0)),
-                     theta_source = character(0), seed = seed, skipped = skipped,
-                     unassessed = all_unassessed))
+                     theta_source = character(0), seed = seed, source = source,
+                     skipped = skipped, unassessed = all_unassessed))
   }
   info <- do.call(rbind, lapply(all_info, as.data.frame))
   structure(all_blocks, component = all_comp, centres = all_centres,
             info = info, theta_source = all_tsrc, seed = seed,
-            skipped = skipped, unassessed = all_unassessed)
+            source = source, skipped = skipped, unassessed = all_unassessed)
 }
 
 ## ---- post-diagnosis utilities -----------------------------------------------

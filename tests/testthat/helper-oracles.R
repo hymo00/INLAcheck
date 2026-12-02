@@ -102,11 +102,13 @@ oracle_block_psi <- function(parts, V, k, Si) {
     as.matrix(Dk[V, Fv, drop = FALSE]) %*%
     as.matrix(Si[Fv, Fv, drop = FALSE]) %*%
     as.matrix(Dk[Fv, V, drop = FALSE])
-  if (!is.null(parts$kriging)) {
-    kr <- parts$kriging[[k]]
+  if (!is.null(parts$constr)) {
+    Sig <- as.matrix(Si)
+    SAt <- Sig %*% t(parts$constr)
+    ASAt_inv <- solve(parts$constr %*% SAt)
     Ups <- as.matrix(t(parts$constr)[V, , drop = FALSE]) -
-      as.matrix(Dk[V, , drop = FALSE] %*% kr$SAt)
-    Psi <- Psi - Ups %*% kr$ASAt_inv %*% t(Ups)
+      as.matrix(Dk[V, , drop = FALSE] %*% SAt)
+    Psi <- Psi - Ups %*% ASAt_inv %*% t(Ups)
   }
   (Psi + t(Psi)) / 2
 }

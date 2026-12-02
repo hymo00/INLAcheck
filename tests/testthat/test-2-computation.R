@@ -52,7 +52,7 @@ test_that("identity path against solve path, with and without constraints", {
   })
   tab_id <- local({
     local_mocked_bindings(
-      sb_selinv = function(P, Fsets, MF = NULL)
+      sb_selinv = function(P, Fsets, MF = NULL, constr = NULL)
         as(solve(as.matrix(P)), "CsparseMatrix"),
       .package = "LGMdiag")
     strain_test(pr, bl)$table
@@ -60,6 +60,25 @@ test_that("identity path against solve path, with and without constraints", {
   expect_lt(max(abs(tab_sq$M - tab_id$M)), 1e-10)
   expect_lt(max(abs(tab_sq$logBF - tab_id$logBF), na.rm = TRUE), 1e-10)
   expect_identical(tab_sq$p_spec, tab_id$p_spec)
+  ## Two-component model: Q-route vs dense solve
+  set.seed(70)
+  n1 <- 15; n2 <- 12; n_mc <- n1 + n2
+  Q1 <- ar1(n1, 0.6, 2); Q2 <- rw1(n2, 3)
+  Q_mc <- bdiag(Q1, Q2)
+  tau_mc <- c(runif(n1, 0.5, 2), runif(n2, 0.5, 2))
+  Qp_mc <- Q_mc + Diagonal(n_mc, tau_mc)
+  mu_mc <- as.numeric(solve(Qp_mc, rnorm(n_mc)))
+  pr_mc <- sb_fit_parts(list(Q_mc), list(Qp_mc), list(mu_mc), 1, likelihood = "gaussian")
+  bl_mc <- c(test_windows(1:n1, 3), test_windows(n1 + 1:n2, 3))
+  Sig_mc <- solve(as.matrix(Qp_mc))
+  for (i in seq_along(bl_mc)) {
+    V <- bl_mc[[i]]
+    H <- sym_isqrt(as.matrix(Q_mc[V, V]))
+    Psi_d <- as.matrix(Q_mc[V, ]) %*% Sig_mc %*% as.matrix(Q_mc[, V])
+    a_dense <- sort(1 - eigen(H %*% Psi_d %*% H, symmetric = TRUE)$values)
+    a_pkg <- sort(sb_block_core(pr_mc, V, 1, "marginal")$a)
+    expect_lt(max(abs(a_pkg - a_dense)), 1e-10)
+  }
 })
 
 test_that("augmented-pattern selected inverse returns needed Sigma entries", {
@@ -174,3 +193,4 @@ test_that(".score_batch matches per-node oracles", {
     }
   }
 })
+

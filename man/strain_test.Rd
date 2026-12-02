@@ -17,10 +17,15 @@ strain_test(
 \item{fit}{an \code{inla} object fitted with
 \code{control.compute = list(config = TRUE)}, or an \code{sb_parts} object.}
 
-\item{blocks}{\code{NULL} (default) builds blocks automatically from each
-component's prior correlation at the modal \eqn{\theta}; or a list of
-integer vectors of latent indices (overlap allowed), chosen without
-looking at the data.  See \code{\link[=sb_component_index]{sb_component_index()}}.}
+\item{blocks}{\code{NULL} or \code{"prior"} (default) builds blocks from each
+component's prior correlation at the modal \eqn{\theta};
+\code{"posterior"} uses marginal posterior correlations from the full model,
+grouping nodes the data inform jointly; or a list of integer vectors
+of latent indices (overlap allowed), chosen without looking at the data.
+For a Gaussian likelihood the posterior covariance depends only on the
+design and noise precision, not on y, so posterior blocks are as
+predeclared as prior blocks.  For other likelihoods they depend on y
+through the mode curvature.  See \code{\link[=sb_component_index]{sb_component_index()}}.}
 
 \item{kappa_design}{predeclared severity of the reciprocal alternative
 (default 3, so gamma = phi^2). Must not be tuned after seeing the data.}

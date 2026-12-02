@@ -84,13 +84,15 @@
     sel <- which(pos & dims == d)
     if (!length(sel)) next
     M_sel <- Mbar[sel]
-    M_lo <- max(min(M_sel) * 0.5, 1e-6)
+    M_lo <- min(M_sel) * 0.5
+    if (M_lo < 1e-6) M_lo <- 1e-6
     M_hi <- max(M_sel) * 2
     if (M_lo >= M_hi) M_hi <- M_lo * 10
     grid <- exp(seq(log(M_lo), log(M_hi), length.out = 400L))
-    log_p <- vapply(grid, function(M) log(sb_pcert(M, d)), 1)
-    sp <- stats::splinefun(log(grid), log_p, method = "natural")
-    p[sel] <- exp(sp(log(M_sel)))
+    p_grid <- vapply(grid, function(M) sb_pcert(M, d), 1)
+    idx <- findInterval(M_sel, grid)
+    idx[idx < 1L] <- 1L
+    p[sel] <- p_grid[idx]
   }
   pmin(pmax(p, 0), 1)
 }
@@ -122,10 +124,15 @@ sb_control <- function(pivot = c("auto", "marginal", "conditional"),
 #'
 #' @param fit an `inla` object fitted with
 #'   `control.compute = list(config = TRUE)`, or an `sb_parts` object.
-#' @param blocks `NULL` (default) builds blocks automatically from each
-#'   component's prior correlation at the modal \eqn{\theta}; or a list of
-#'   integer vectors of latent indices (overlap allowed), chosen without
-#'   looking at the data.  See [sb_component_index()].
+#' @param blocks `NULL` or `"prior"` (default) builds blocks from each
+#'   component's prior correlation at the modal \eqn{\theta};
+#'   `"posterior"` uses marginal posterior correlations from the full model,
+#'   grouping nodes the data inform jointly; or a list of integer vectors
+#'   of latent indices (overlap allowed), chosen without looking at the data.
+#'   For a Gaussian likelihood the posterior covariance depends only on the
+#'   design and noise precision, not on y, so posterior blocks are as
+#'   predeclared as prior blocks.  For other likelihoods they depend on y
+#'   through the mode curvature.  See [sb_component_index()].
 #' @param kappa_design predeclared severity of the reciprocal alternative
 #'   (default 3, so gamma = phi^2). Must not be tuned after seeing the data.
 #' @param flag_bf Bayes factor threshold for flagging (default 10).
@@ -183,13 +190,15 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
 
   ## Block source
   block_source <- "user"; skipped <- character(0); unassessed <- list()
-  if (is.null(blocks)) {
-    blocks <- sb_blocks_auto(parts, seed = control$seed)
-    block_source <- "auto"
+  if (is.null(blocks) || identical(blocks, "prior") || identical(blocks, "posterior")) {
+    src <- if (identical(blocks, "posterior")) "posterior" else "prior"
+    blocks <- sb_blocks_auto(parts, source = src, seed = control$seed)
+    block_source <- attr(blocks, "source") %||% src
     skipped <- attr(blocks, "skipped") %||% character(0)
     unassessed <- attr(blocks, "unassessed") %||% list()
   } else {
-    if (!is.list(blocks)) stop("blocks must be NULL or a list of integer vectors", call. = FALSE)
+    if (!is.list(blocks)) stop("blocks must be NULL, \"prior\", \"posterior\", or a list of integer vectors", call. = FALSE)
+    block_source <- attr(blocks, "source") %||% "user"
     suppressMessages(val <- sb_validate_blocks(blocks, parts))
     if (!val$ok) stop(paste(val$problems, collapse = "; "), call. = FALSE)
   }
@@ -223,8 +232,6 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
   dims <- integer(N); D_conflict <- rep(NA_real_, N)
   a_kmode <- vector("list", N); M_kmode <- rep(NA_real_, N)
   selinv_msg_shown <- FALSE; notes <- character(0)
-  dense_threshold <- getOption("LGMdiag.dense_threshold", 5000L)
-  use_dense <- n <= dense_threshold
 
   ## Block membership matrix (shared across nodes)
   MV <- Matrix::sparseMatrix(i = unlist(blocks), j = rep(seq_len(N), lengths(blocks)),
@@ -255,26 +262,19 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
   names(dim_groups) <- as.character(unique_dims)
 
   for (k in seq_len(K)) {
-    Dg <- methods::as(methods::as(parts$D[[k]], "generalMatrix"), "CsparseMatrix")
 
-    ## Batched F-sets via sparse product
-    MF <- methods::as((abs(Dg) %*% MV) != 0 | MV != 0, "CsparseMatrix")
-    Fsets <- lapply(seq_len(N), function(bi) {
-      p1 <- MF@p[bi] + 1L; p2 <- MF@p[bi + 1L]
-      if (p1 > p2) integer(0) else MF@i[p1:p2] + 1L
+    ## N-sets: V plus its prior Markov blanket (stays within the component)
+    Qk_abs <- methods::as(abs(methods::as(parts$Qprior[[k]], "generalMatrix")),
+                          "CsparseMatrix")
+    MN <- methods::as((Qk_abs %*% MV) != 0 | MV != 0, "CsparseMatrix")
+    Nsets <- lapply(seq_len(N), function(bi) {
+      p1 <- MN@p[bi] + 1L; p2 <- MN@p[bi + 1L]
+      if (p1 > p2) integer(0) else MN@i[p1:p2] + 1L
     })
 
-    if (max(lengths(Fsets)) > getOption("LGMdiag.F_warn", 50L) && !selinv_msg_shown) {
-      warning("some F(V) are large (an observation loads on many nodes)", call. = FALSE)
-      selinv_msg_shown <- TRUE
-    }
-    if (use_dense) {
-      Si <- methods::as(solve(as.matrix(parts$Qpost[[k]])), "CsparseMatrix")
-    } else {
-      Si_raw <- sb_selinv(parts$Qpost[[k]], Fsets, MF = MF)
-      Si <- if (!is.null(Si_raw)) methods::as(methods::as(Si_raw, "generalMatrix"), "CsparseMatrix")
-            else NULL
-    }
+    Si_raw <- sb_selinv(parts$Qpost[[k]], Nsets, MF = MN, constr = parts$constr)
+    Si <- if (!is.null(Si_raw)) methods::as(methods::as(Si_raw, "generalMatrix"), "CsparseMatrix")
+          else NULL
     if (is.null(Si) && !selinv_msg_shown) {
       message("INLA not available: per-block solves (slow for large n)")
       selinv_msg_shown <- TRUE
@@ -285,13 +285,7 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
     use_identity <- !is.null(Si)
     if (use_identity) {
       tr_Q <- .sym_triplets(parts$Qprior[[k]])
-      tr_D <- .sym_triplets(Dg)
       tr_Si <- .sym_triplets(Si)
-      DSAt_k <- if (!is.null(parts$kriging)) {
-        kr <- parts$kriging[[k]]
-        as.matrix(Dg %*% kr$SAt)
-      }
-      constr_t <- if (!is.null(parts$constr)) t(parts$constr)
     }
 
     chunk <- control$chunk
@@ -299,9 +293,8 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
       ids <- start:min(N, start + chunk - 1L)
       if (use_identity) {
         QVV_mats  <- .gather_blocks(tr_Q,  blocks[ids], blocks[ids])
-        DVV_mats  <- .gather_blocks(tr_D,  blocks[ids], blocks[ids])
-        DFV_mats  <- .gather_blocks(tr_D,  Fsets[ids],  blocks[ids])
-        SiFF_mats <- .gather_blocks(tr_Si, Fsets[ids],  Fsets[ids])
+        QNV_mats  <- .gather_blocks(tr_Q,  Nsets[ids],  blocks[ids])
+        SiNN_mats <- .gather_blocks(tr_Si, Nsets[ids],  Nsets[ids])
       }
 
       a_store <- vector("list", length(ids))
@@ -330,11 +323,8 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
         b_vec <- as.numeric(Tv %*% gk[V])
 
         if (use_identity) {
-          Psi <- QVV - DVV_mats[[jj]] + base::crossprod(DFV_mats[[jj]], SiFF_mats[[jj]] %*% DFV_mats[[jj]])
-          if (!is.null(parts$kriging)) {
-            Ups <- constr_t[V, , drop = FALSE] - DSAt_k[V, , drop = FALSE]
-            Psi <- Psi - Ups %*% (kr$ASAt_inv %*% t(Ups))
-          }
+          QNV <- QNV_mats[[jj]]
+          Psi <- base::crossprod(QNV, SiNN_mats[[jj]] %*% QNV)
           Psi <- (Psi + t(Psi)) / 2
           C <- Tv %*% Psi %*% t(Tv)
         } else {
@@ -350,7 +340,7 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
         a_store[[jj]] <- 1 - ev$values
         d_store[[jj]] <- as.numeric(crossprod(ev$vectors, b_vec))
       }
-      if (use_identity) rm(QVV_mats, DVV_mats, DFV_mats, SiFF_mats)
+      if (use_identity) rm(QVV_mats, QNV_mats, SiNN_mats)
 
       ## Batch score by dimension group
       for (d_str in names(dim_groups)) {
@@ -386,7 +376,7 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
       }
       rm(a_store, d_store)
     }
-    rm(Si, Dg)
+    rm(Si)
   }
 
   ## integrate over hyperparameter nodes; BF unavailable if any node fails
@@ -418,8 +408,9 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
   ## S5: compute diag(D) once for n_obs_nodes
   dg_kmode <- Matrix::diag(parts$D[[kmode]])
   n_obs_nodes <- vapply(blocks, function(V) sum(dg_kmode[V] != 0), 1L)
-  reading <- ifelse(rho2_mode < rho2_floor, "weakly informed, not assessed",
-                    ifelse(flagged, "strain", "no strain (informed)"))
+  reading <- ifelse(is.na(logBF), "BF unavailable",
+             ifelse(rho2_mode < rho2_floor, "weakly informed, not assessed",
+             ifelse(flagged, "strain", "no strain (informed)")))
 
   tab <- data.frame(
     block = seq_len(N), m = dims, size = lengths(blocks),
@@ -747,7 +738,9 @@ print.strain_test <- function(x, ...) {
   cat(sprintf("  %s likelihood %s %d %s integration point%s %s %s pivot\n",
               x$likelihood, middot, length(x$w), theta,
               if (length(x$w) != 1L) "s" else "", middot, x$pivot))
-  block_src <- if (identical(x$block_source, "auto")) "automatic" else "user-supplied"
+  block_src <- if (x$block_source %in% c("prior", "posterior")) {
+    paste0(x$block_source, " correlation")
+  } else if (identical(x$block_source, "auto")) "automatic" else "user-supplied"
   cat(sprintf("  %d blocks (%s)\n", nrow(tab), block_src))
 
   ## -- Component table --------------------------------------------------------
@@ -852,8 +845,11 @@ summary.strain_test <- function(object, ...) {
   n_strain   <- sum(tab$reading == "strain", na.rm = TRUE)
   n_nostrain <- sum(tab$reading == "no strain (informed)", na.rm = TRUE)
   n_weak     <- sum(grepl("weakly informed", tab$reading))
-  cat(sprintf("Readings: %d strain %s %d no strain (informed) %s %d weakly informed\n",
-              n_strain, middot, n_nostrain, middot, n_weak))
+  n_bfna     <- sum(tab$reading == "BF unavailable", na.rm = TRUE)
+  parts <- sprintf("%d strain %s %d no strain (informed) %s %d weakly informed",
+                   n_strain, middot, n_nostrain, middot, n_weak)
+  if (n_bfna > 0L) parts <- paste0(parts, sprintf(" %s %d BF unavailable", middot, n_bfna))
+  cat(paste0("Readings: ", parts, "\n"))
 
   cl_tab <- object$clusters
   if (!nrow(cl_tab) || !any(tab$flagged, na.rm = TRUE)) {

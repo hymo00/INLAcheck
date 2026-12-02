@@ -33,6 +33,31 @@ test_that("automatic blocks satisfy V2-V5 and are data-independent", {
   pr_alt$contents <- list(tag = "x", start = 1L, length = n)
   blocks_alt <- LGMdiag:::sb_blocks_lgocv(pr_alt, "x", d_target = 3)
   expect_identical(blocks_ar, blocks_alt)
+  ## Posterior blocks: two-component model, prior and posterior differ
+  set.seed(42)
+  n1 <- 15; n2 <- 12; nt <- n1 + n2
+  Q12 <- bdiag(ar1(n1, 0.6, 2), ar1(n2, 0.8, 3))
+  tau_e <- c(rep(2, n1), rep(1, n2))
+  Qp12 <- Q12 + Diagonal(nt, tau_e)
+  mu12 <- as.numeric(solve(Qp12, rnorm(nt)))
+  pr12 <- sb_fit_parts(list(Q12), list(Qp12), list(mu12), 1, likelihood = "gaussian")
+  pr12$contents <- data.frame(tag = c("u", "v"), start = c(1L, n1 + 1L),
+                              length = c(n1, n2), stringsAsFactors = FALSE)
+  bl_prior <- sb_blocks_auto(pr12, source = "prior")
+  bl_post  <- sb_blocks_auto(pr12, source = "posterior")
+  expect_false(identical(bl_prior, bl_post))
+  expect_equal(attr(bl_prior, "source"), "prior")
+  expect_equal(attr(bl_post, "source"), "posterior")
+  ## Posterior r_ij from selected inverse matches dense solve(Qpost) to 1e-10
+  idx_u <- 1:n1
+  hop2_u <- LGMdiag:::sb_2hop_sets(Q12[idx_u, idx_u])
+  hop2_global <- lapply(hop2_u, function(h) idx_u[h])
+  Si <- sb_selinv(Qp12, hop2_global)
+  Sig_full <- solve(as.matrix(Qp12))
+  for (i in seq_along(hop2_u)) for (j in hop2_u[[i]]) {
+    gi <- idx_u[i]; gj <- idx_u[j]
+    expect_lt(abs(Si[gi, gj] - Sig_full[gi, gj]), 1e-10)
+  }
 })
 
 test_that("iid partition", {

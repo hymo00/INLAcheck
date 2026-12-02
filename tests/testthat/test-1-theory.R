@@ -129,14 +129,16 @@ test_that("p_cert against its exact definition", {
     expect_lt(abs((sb_stoploss(q, m) + q * al) / al - cp), 1e-10)
     expect_lt(-al * cp / (1 - al), cp)
   }
-  ## Spline interpolation matches exact p_cert within 1e-4 on log scale
+  ## Step lookup is conservative: p_interp >= p_exact, overshoot bounded
   for (d in c(3L, 5L)) {
     M_vals <- exp(seq(log(0.01), log(100), length.out = 200))
     p_interp <- .pcert_interp(M_vals, rep(d, length(M_vals)))
     p_exact <- vapply(M_vals, sb_pcert, 1, m = d)
     pos <- p_exact > 0 & p_interp > 0
-    if (any(pos))
-      expect_lt(max(abs(log(p_interp[pos]) - log(p_exact[pos]))), 1e-4)
+    if (any(pos)) {
+      expect_true(all(p_interp[pos] >= p_exact[pos] - 1e-12))
+      expect_lt(max(log(p_interp[pos]) - log(p_exact[pos])), 0.5)
+    }
   }
 })
 

@@ -15,6 +15,12 @@ test_that("sb_parts input works", {
   res <- strain_test(pr, test_windows(1:n, 4))
   expect_s3_class(res, "strain_test")
   expect_gt(nrow(res$table), 0)
+  ## blocks = "prior" and "posterior" string shortcuts
+  pr$contents <- list(tag = "x", start = 1L, length = n)
+  res_pr <- strain_test(pr, blocks = "prior")
+  res_po <- strain_test(pr, blocks = "posterior")
+  expect_equal(res_pr$block_source, "prior")
+  expect_equal(res_po$block_source, "posterior")
 })
 
 test_that("blocks = NULL gives same result as sb_blocks_auto", {
@@ -110,4 +116,28 @@ test_that("as.data.frame columns and full mode", {
   ## flagged = TRUE filter
   df_flag <- as.data.frame(res, flagged = TRUE)
   expect_true(all(df_flag$reading == "strain"))
+  ## BF unavailable: force NA logBF via two theta nodes, one with broken BF
+  set.seed(41)
+  n2 <- 20; Q2 <- ar1(n2, 0.5, 2)
+  tau_e2 <- rep(1, n2)
+  Qp2 <- Q2 + Diagonal(n2, tau_e2)
+  mu2 <- as.numeric(solve(Qp2, rnorm(n2)))
+  pr2 <- sb_fit_parts(list(Q2, Q2), list(Qp2, Qp2), list(mu2, mu2), c(0.5, 0.5),
+                       likelihood = "gaussian")
+  bl2 <- test_windows(1:n2, 4)
+  real_sb <- LGMdiag:::.score_batch
+  call_count <- 0L
+  res2 <- local({
+    local_mocked_bindings(
+      .score_batch = function(a_mat, d_mat, gamma) {
+        call_count <<- call_count + 1L
+        sc <- real_sb(a_mat, d_mat, gamma)
+        if (call_count == 1L) sc$logB_lo[1] <- NA_real_
+        sc
+      }, .package = "LGMdiag")
+    strain_test(pr2, bl2)
+  })
+  expect_true(any(res2$table$reading == "BF unavailable"))
+  expect_false(any(is.na(res2$table$logBF) &
+                   res2$table$reading == "no strain (informed)"))
 })

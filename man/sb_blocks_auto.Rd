@@ -4,18 +4,21 @@
 \alias{sb_blocks_auto}
 \title{Automatic LGOCV blocks for every latent component}
 \usage{
-sb_blocks_auto(parts, d_target = 3L, seed = 1L)
+sb_blocks_auto(parts, d_target = 3L, source = "prior", seed = 1L)
 }
 \arguments{
 \item{parts}{an \code{sb_parts} object with \code{contents}.}
 
 \item{d_target}{minimum free directions per block (default 3).}
 
+\item{source}{\code{"prior"} (default) grows blocks from prior correlations;
+\code{"posterior"} uses marginal posterior correlations from the full model.}
+
 \item{seed}{RNG seed for the iid shortcut.}
 }
 \value{
 a list of integer vectors with attributes \code{component} (tag per block),
-\code{centres}, \code{info}, \code{theta_source}, \code{seed}.
+\code{centres}, \code{info}, \code{theta_source}, \code{seed}, \code{source}.
 }
 \description{
 Blocks are grown from each seed's most correlated not-yet-used 2-hop
