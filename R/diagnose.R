@@ -129,10 +129,7 @@ sb_control <- function(pivot = c("auto", "marginal", "conditional"),
 #'   `"posterior"` uses marginal posterior correlations from the full model,
 #'   grouping nodes the data inform jointly; or a list of integer vectors
 #'   of latent indices (overlap allowed), chosen without looking at the data.
-#'   For a Gaussian likelihood the posterior covariance depends only on the
-#'   design and noise precision, not on y, so posterior blocks are as
-#'   predeclared as prior blocks.  For other likelihoods they depend on y
-#'   through the mode curvature.  See [sb_component_index()].
+
 #' @param kappa_design predeclared severity of the reciprocal alternative
 #'   (default 3, so gamma = phi^2). Must not be tuned after seeing the data.
 #' @param flag_bf Bayes factor threshold for flagging (default 10).
@@ -736,9 +733,9 @@ print.strain_test <- function(x, ...) {
   ## -- Header -----------------------------------------------------------------
   cat(.sb_rule("Strain test"), "\n")
   theta <- if (utf8) intToUtf8(0x03b8L) else "theta"
-  cat(sprintf("  %s likelihood %s %d %s integration point%s %s %s pivot\n",
+  cat(sprintf("  %s likelihood %s %d %s integration point%s\n",
               x$likelihood, middot, length(x$w), theta,
-              if (length(x$w) != 1L) "s" else "", middot, x$pivot))
+              if (length(x$w) != 1L) "s" else ""))
   block_src <- if (x$block_source %in% c("prior", "posterior")) {
     paste0(x$block_source, " correlation")
   } else if (identical(x$block_source, "auto")) "automatic" else "user-supplied"
