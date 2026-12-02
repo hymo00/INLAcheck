@@ -42,7 +42,7 @@ For each block the output gives:
 | column   | meaning |
 |----------|---------|
 | `BF`     | Bayes factor for the heavy-tailed alternative; blocks with BF ≥ 10 are flagged |
-| `rho2`   | how much the data inform the block; below 0.1 the block is reported as weakly informed |
+| `rho2`   | ρ²: how much the data inform the block; below 0.1 the block is reported as weakly informed |
 | `p_univ` | conservative p-value, valid for any likelihood |
 | `p_spec` | exact p-value for Gaussian likelihoods, at the modal θ; computed for flagged blocks only |
 
@@ -85,7 +85,7 @@ model, where Q(τ, s) = τ(C1 + C2/s) and s = 1 recovers the original model.
 | `diagnose.R`  | `strain_test()`, printing and summaries |
 | `blocks.R`    | automatic blocks |
 | `pivot.R`     | block pivot and its posterior moments |
-| `score.R`     | M, kappa_hat, rho2 |
+| `score.R`     | M, kappa_hat, ρ² |
 | `calibration.R` | p_univ, p_spec |
 | `bayesfactor.R` | Bayes factor |
 | `extension.R` | conjugate tilting |

@@ -136,7 +136,7 @@ sb_control <- function(pivot = c("auto", "marginal", "conditional"),
 #' @param kappa_design predeclared severity of the reciprocal alternative
 #'   (default 3, so gamma = phi^2). Must not be tuned after seeing the data.
 #' @param flag_bf Bayes factor threshold for flagging (default 10).
-#' @param rho2_floor rho2 threshold below which blocks are weakly informed
+#' @param rho2_floor \eqn{\rho^2} threshold below which blocks are weakly informed
 #'   and `p_spec` is set to NA (default 0.1).
 #' @param control technical settings; see [sb_control()].
 #' @return an object of class `strain_test` with `table` (per block), `nodes`
@@ -145,18 +145,18 @@ sb_control <- function(pivot = c("auto", "marginal", "conditional"),
 #' @section Value / reading the output:
 #' Each block gets a \emph{reading}:
 #' \describe{
-#'   \item{strain}{BF \eqn{\ge} `flag_bf` and rho2 above `rho2_floor`:
+#'   \item{strain}{BF \eqn{\ge} `flag_bf` and \eqn{\rho^2} above `rho2_floor`:
 #'     clear evidence of non-Gaussianity.}
-#'   \item{no strain (informed)}{BF < `flag_bf` and rho2 above `rho2_floor`:
+#'   \item{no strain (informed)}{BF < `flag_bf` and \eqn{\rho^2} above `rho2_floor`:
 #'     the data can see this block and find no departure.}
-#'   \item{weakly informed}{rho2 below `rho2_floor`: the data carry too little
+#'   \item{weakly informed}{\eqn{\rho^2} below `rho2_floor`: the data carry too little
 #'     information about this block to judge.}
 #' }
 #' Key per-block quantities:
 #' \describe{
 #'   \item{BF}{Bayes factor of the reciprocal scale mixture against the fitted
 #'     model; flagged at `flag_bf`.}
-#'   \item{rho2}{How much the data inform the block.}
+#'   \item{rho2}{\eqn{\rho^2}: how much the data inform the block.}
 #'   \item{p_univ}{Conservative p-value valid for every likelihood.}
 #'   \item{kappa_hat}{Attenuated excess kurtosis, for comparing blocks.}
 #'   \item{p_spec}{Gaussian likelihoods only, computed only for flagged blocks
@@ -805,7 +805,7 @@ print.strain_test <- function(x, ...) {
   cat("\n")
   if (n_flagged > 0 && nrow(cl_tab) > 0) {
     cat(.sb_rule(sprintf("Flagged clusters (BF %s %g)", ge_sym, x$flag_bf)), "\n")
-    headers <- c("#", "Component", "Nodes", "Best block", "BF", "rho2", "p_univ")
+    headers <- c("#", "Component", "Nodes", "Best block", "BF", "\u03c1\u00b2", "p_univ")
     align   <- c("r", "l", "l", "l", "r", "r", "r")
     ord <- order(cl_tab$BF, decreasing = TRUE)
     rows <- list()
@@ -825,7 +825,7 @@ print.strain_test <- function(x, ...) {
     cat(.sb_style(paste(" ", tick, "No block flagged."), "green"), "\n")
     n_weak <- sum(tab$rho2_mode < x$rho2_floor, na.rm = TRUE)
     if (n_weak > 0)
-      cat(.sb_style(sprintf("  ! %d of %d blocks weakly informed (rho2 < %g)",
+      cat(.sb_style(sprintf("  ! %d of %d blocks weakly informed (\u03c1\u00b2 < %g)",
                             n_weak, nrow(tab), x$rho2_floor), "yellow"), "\n")
   }
 
@@ -875,7 +875,7 @@ summary.strain_test <- function(object, ...) {
     bf_vec <- exp(tab$logBF[bidx])
     bidx <- bidx[order(bf_vec, decreasing = TRUE)]
 
-    headers <- c("Block", "Nodes", "BF", "rho2", "p_univ")
+    headers <- c("Block", "Nodes", "BF", "\u03c1\u00b2", "p_univ")
     align   <- c("r", "l", "r", "r", "r")
     if (spec) { headers <- c(headers, "p_spec"); align <- c(align, "r") }
     headers <- c(headers, "kappa_hat"); align <- c(align, "r")

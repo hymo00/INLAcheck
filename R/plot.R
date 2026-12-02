@@ -277,7 +277,7 @@ NULL
 #'
 #' @details
 #' **Colours** in every strip: informed blocks or nodes in black; weakly
-#' informed (rho2 < rho2_floor) in grey; flagged clusters shaded in light
+#' informed (\eqn{\rho^2} < `rho2_floor`) in grey; flagged clusters shaded in light
 #' orange (ordered) or coloured points (iid/graph). A dashed line marks the
 #' BF threshold.
 #'

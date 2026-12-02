@@ -10,7 +10,7 @@ Checks whether the latent field of a fitted model looks Gaussian,
 using only the fitted model. No refits.
 }
 \details{
-\if{html}{\out{<div class="sourceCode">}}\preformatted{res <- strain_test(fit)       # flags, BF, rho2, clusters
+\if{html}{\out{<div class="sourceCode">}}\preformatted{res <- strain_test(fit)       # flags, BF, \eqn{\rho^2}, clusters
 print(res); summary(res)      # inspect; sb_nodes(res) for per-node table
 L <- sb_lift(fit, res)        # lift matrices for a generic3 refit
 }\if{html}{\out{</div>}}

@@ -4,7 +4,7 @@
 #' using only the fitted model. No refits.
 #'
 #' ```
-#' res <- strain_test(fit)       # flags, BF, rho2, clusters
+#' res <- strain_test(fit)       # flags, BF, \eqn{\rho^2}, clusters
 #' print(res); summary(res)      # inspect; sb_nodes(res) for per-node table
 #' L <- sb_lift(fit, res)        # lift matrices for a generic3 refit
 #' ```

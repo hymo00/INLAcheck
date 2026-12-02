@@ -32,7 +32,7 @@ through the mode curvature.  See \code{\link[=sb_component_index]{sb_component_i
 
 \item{flag_bf}{Bayes factor threshold for flagging (default 10).}
 
-\item{rho2_floor}{rho2 threshold below which blocks are weakly informed
+\item{rho2_floor}{\eqn{\rho^2} threshold below which blocks are weakly informed
 and \code{p_spec} is set to NA (default 0.1).}
 
 \item{control}{technical settings; see \code{\link[=sb_control]{sb_control()}}.}
@@ -48,18 +48,18 @@ Check latent Gaussianity of a fitted INLA model
 
 Each block gets a \emph{reading}:
 \describe{
-\item{strain}{BF \eqn{\ge} \code{flag_bf} and rho2 above \code{rho2_floor}:
+\item{strain}{BF \eqn{\ge} \code{flag_bf} and \eqn{\rho^2} above \code{rho2_floor}:
 clear evidence of non-Gaussianity.}
-\item{no strain (informed)}{BF < \code{flag_bf} and rho2 above \code{rho2_floor}:
+\item{no strain (informed)}{BF < \code{flag_bf} and \eqn{\rho^2} above \code{rho2_floor}:
 the data can see this block and find no departure.}
-\item{weakly informed}{rho2 below \code{rho2_floor}: the data carry too little
+\item{weakly informed}{\eqn{\rho^2} below \code{rho2_floor}: the data carry too little
 information about this block to judge.}
 }
 Key per-block quantities:
 \describe{
 \item{BF}{Bayes factor of the reciprocal scale mixture against the fitted
 model; flagged at \code{flag_bf}.}
-\item{rho2}{How much the data inform the block.}
+\item{rho2}{\eqn{\rho^2}: how much the data inform the block.}
 \item{p_univ}{Conservative p-value valid for every likelihood.}
 \item{kappa_hat}{Attenuated excess kurtosis, for comparing blocks.}
 \item{p_spec}{Gaussian likelihoods only, computed only for flagged blocks
