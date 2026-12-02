@@ -62,8 +62,11 @@ model; flagged at \code{flag_bf}.}
 \item{rho2}{\eqn{\rho^2}: how much the data inform the block.}
 \item{p_univ}{Conservative p-value valid for every likelihood.}
 \item{kappa_hat}{Attenuated excess kurtosis, for comparing blocks.}
-\item{p_spec}{Gaussian likelihoods only, computed only for flagged blocks
-(BF \eqn{\ge} \code{flag_bf}); \code{NA} for all others.}
+\item{p_spec}{Gaussian likelihoods only: exact spectral p-value at the
+modal \eqn{\theta}, computed only for flagged blocks; \code{NA} otherwise.}
+\item{p_approx}{Non-Gaussian likelihoods only: spectral p-value under
+the Gaussian approximation at the modal \eqn{\theta}; can be too small
+for low counts.  Computed only for flagged blocks; \code{NA} otherwise.}
 }
 \code{summary()} shows the flagged clusters block by block.
 \code{as.data.frame()} gives the full block table; pass \code{full = TRUE} for

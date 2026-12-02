@@ -82,9 +82,10 @@ test_that("print and summary snapshots", {
   res3 <- strain_test(pr3, blocks3)
   res3$skipped <- c(v = "too few nodes")
   expect_snapshot(print(res3))
-  ## Non-Gaussian summary (p_spec column absent)
+  ## Non-Gaussian summary (p_approx instead of p_spec)
   res_ng <- res
   res_ng$likelihood <- "poisson"
+  res_ng$table$p_approx <- res_ng$table$p_spec
   res_ng$table$p_spec <- NULL
   expect_snapshot(summary(res_ng))
 })
@@ -109,10 +110,15 @@ test_that("as.data.frame columns and full mode", {
   expect_true("logB_minus" %in% names(df_full))
   expect_true("min_a" %in% names(df_full))
   expect_gt(ncol(df_full), ncol(df))
-  ## Non-Gaussian: p_spec is NA
-  res_ng <- res; res_ng$likelihood <- "poisson"; res_ng$table$p_spec <- NULL
+  ## Non-Gaussian: p_approx column, non-NA on flagged blocks
+  res_ng <- res; res_ng$likelihood <- "poisson"
+  res_ng$table$p_approx <- res_ng$table$p_spec
+  res_ng$table$p_spec <- NULL
   df_ng <- as.data.frame(res_ng)
-  expect_true(all(is.na(df_ng$p_spec)))
+  expect_true("p_approx" %in% names(df_ng))
+  expect_false("p_spec" %in% names(df_ng))
+  expect_true(all(!is.na(df_ng$p_approx[df_ng$reading == "strain"])))
+  expect_true(all(is.na(df_ng$p_approx[df_ng$reading != "strain"])))
   ## flagged = TRUE filter
   df_flag <- as.data.frame(res, flagged = TRUE)
   expect_true(all(df_flag$reading == "strain"))

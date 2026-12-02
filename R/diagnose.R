@@ -159,8 +159,11 @@ sb_control <- function(pivot = c("auto", "marginal", "conditional"),
 #'   \item{rho2}{\eqn{\rho^2}: how much the data inform the block.}
 #'   \item{p_univ}{Conservative p-value valid for every likelihood.}
 #'   \item{kappa_hat}{Attenuated excess kurtosis, for comparing blocks.}
-#'   \item{p_spec}{Gaussian likelihoods only, computed only for flagged blocks
-#'     (BF \eqn{\ge} `flag_bf`); `NA` for all others.}
+#'   \item{p_spec}{Gaussian likelihoods only: exact spectral p-value at the
+#'     modal \eqn{\theta}, computed only for flagged blocks; `NA` otherwise.}
+#'   \item{p_approx}{Non-Gaussian likelihoods only: spectral p-value under
+#'     the Gaussian approximation at the modal \eqn{\theta}; can be too small
+#'     for low counts.  Computed only for flagged blocks; `NA` otherwise.}
 #' }
 #' `summary()` shows the flagged clusters block by block.
 #' `as.data.frame()` gives the full block table; pass `full = TRUE` for
@@ -394,16 +397,14 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
   ## Per-block flags and reading
   flagged <- !is.na(logBF) & BF >= flag_bf
 
-  ## p_spec only for flagged blocks with rho2 above floor (Gaussian likelihood)
-  p_spec_mode <- rep(NA_real_, N)
-  if (spec) {
-    spec_idx <- which(flagged & rho2_mode >= rho2_floor)
-    if (length(spec_idx)) {
-      max_m <- max(lengths(blocks[spec_idx]))
-      G_mc <- with_seed(seed, matrix(stats::rchisq(max_m * R_spec, 1), max_m))
-      for (i in spec_idx)
-        p_spec_mode[i] <- sb_pspec(M_kmode[i], a_kmode[[i]], G = G_mc)
-    }
+  ## p_spec (Gaussian) or p_approx (non-Gaussian) for flagged blocks
+  p_pval_mode <- rep(NA_real_, N)
+  pval_idx <- which(flagged & rho2_mode >= rho2_floor)
+  if (length(pval_idx)) {
+    max_m <- max(lengths(blocks[pval_idx]))
+    G_mc <- with_seed(seed, matrix(stats::rchisq(max_m * R_spec, 1), max_m))
+    for (i in pval_idx)
+      p_pval_mode[i] <- sb_pspec(M_kmode[i], a_kmode[[i]], G = G_mc)
   }
   ## S5: compute diag(D) once for n_obs_nodes
   dg_kmode <- Matrix::diag(parts$D[[kmode]])
@@ -423,7 +424,7 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
     reading = reading, flagged = flagged,
     stringsAsFactors = FALSE)
   if (!is.null(block_component)) tab$component <- block_component
-  if (spec) tab$p_spec <- p_spec_mode
+  if (spec) tab$p_spec <- p_pval_mode else tab$p_approx <- p_pval_mode
 
   ## Exact p_univ for flagged blocks (spline interpolation used elsewhere)
   flagged_idx <- which(flagged)
@@ -619,6 +620,9 @@ sb_nodes <- function(x) .build_node_table(x$blocks, x$table, x$contents)
 as.data.frame.strain_test <- function(x, ..., component = NULL, flagged = NULL,
                                       cluster = NULL, full = FALSE) {
   tab <- x$table; N <- nrow(tab)
+  spec <- identical(x$likelihood, "gaussian")
+  pval_col <- if (spec) "p_spec" else "p_approx"
+  pval_vals <- if (!is.null(tab[[pval_col]])) tab[[pval_col]] else rep(NA_real_, N)
   out <- data.frame(
     block     = tab$block,
     component = if (!is.null(tab$component)) tab$component else rep(NA_character_, N),
@@ -629,13 +633,13 @@ as.data.frame.strain_test <- function(x, ..., component = NULL, flagged = NULL,
     reading   = tab$reading,
     cluster   = tab$cluster,
     kappa_hat = tab$kappa_hat,
-    p_spec    = if (!is.null(tab$p_spec)) tab$p_spec else rep(NA_real_, N),
     stringsAsFactors = FALSE, check.names = FALSE)
+  out[[pval_col]] <- pval_vals
   if (full) {
     tech <- c("m", "size", "n_obs_nodes", "rho2_mode", "M",
               "logBF", "logB_minus", "logB_plus", "min_a", "D_conflict")
     already <- c("block", "component", "rho2", "p_univ", "reading",
-                 "cluster", "kappa_hat", "p_spec")
+                 "cluster", "kappa_hat", pval_col)
     extra <- setdiff(names(tab), c(already, tech))
     for (nm in c(intersect(tech, names(tab)), extra)) out[[nm]] <- tab[[nm]]
   }
@@ -872,18 +876,19 @@ summary.strain_test <- function(object, ...) {
     bf_vec <- exp(tab$logBF[bidx])
     bidx <- bidx[order(bf_vec, decreasing = TRUE)]
 
+    pval_col <- if (spec) "p_spec" else "p_approx"
     headers <- c("Block", "Nodes", "BF", "\u03c1\u00b2", "p_univ")
     align   <- c("r", "l", "r", "r", "r")
-    if (spec) { headers <- c(headers, "p_spec"); align <- c(align, "r") }
+    headers <- c(headers, pval_col); align <- c(align, "r")
     headers <- c(headers, "kappa_hat"); align <- c(align, "r")
 
     rows <- list(); block_data <- list()
     for (bi in bidx) {
       block_nodes <- .sb_range_str(object$blocks[[bi]])
+      pval <- if (!is.null(tab[[pval_col]])) tab[[pval_col]][bi] else NA_real_
       r <- c(as.character(tab$block[bi]), block_nodes,
              .fmt_bf(exp(tab$logBF[bi])), .fmt_rho2(tab$rho2[bi]),
-             .fmt_puniv(tab$p_univ[bi]))
-      if (spec) r <- c(r, .fmt_pspec(tab$p_spec[bi]))
+             .fmt_puniv(tab$p_univ[bi]), .fmt_pspec(pval))
       r <- c(r, .fmt_kappa(tab$kappa_hat[bi]))
       attr(r, "style") <- "red"
       rows <- c(rows, list(r))
@@ -891,11 +896,13 @@ summary.strain_test <- function(object, ...) {
                       nodes = .compact_range(object$blocks[[bi]]),
                       BF = exp(tab$logBF[bi]), rho2 = tab$rho2[bi],
                       p_univ = tab$p_univ[bi], stringsAsFactors = FALSE)
-      if (spec) d$p_spec <- tab$p_spec[bi]
+      d[[pval_col]] <- pval
       d$kappa_hat <- tab$kappa_hat[bi]
       block_data <- c(block_data, list(d))
     }
     .sb_print_table(headers, rows, align)
+    if (!spec)
+      cat(.sb_style("  p_approx: Gaussian approximation at the mode; can be too small for low counts.", "dim"), "\n")
     result[[as.character(cid)]] <- do.call(rbind, block_data)
   }
   invisible(result)
