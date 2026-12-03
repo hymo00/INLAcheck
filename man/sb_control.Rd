@@ -2,7 +2,7 @@
 % Please edit documentation in R/diagnose.R
 \name{sb_control}
 \alias{sb_control}
-\title{Technical settings for \code{\link[=strain_test]{strain_test()}}}
+\title{Control settings for strain_test}
 \usage{
 sb_control(
   pivot = c("auto", "marginal", "conditional"),
@@ -12,20 +12,30 @@ sb_control(
 )
 }
 \arguments{
-\item{pivot}{\code{"auto"} (conditional when constraints exist, marginal
-otherwise), \code{"marginal"} or \code{"conditional"}.}
+\item{pivot}{Character. How the block pivot is constructed:
+\code{"auto"} (default) chooses \code{"conditional"} when the model has
+constraints, \code{"marginal"} otherwise. \code{"marginal"} whitens the block
+with \eqn{Q_{VV}^{-1/2}}; \code{"conditional"} projects out the constraint
+directions first. With constraints, only \code{"conditional"} gives a
+pivot whose law is independent of the exterior.}
 
-\item{R_spec}{Monte Carlo draws for non-isotropic spectra (Gaussian
-likelihood only).}
+\item{R_spec}{Integer. Number of Monte Carlo draws for the spectral
+p-value (\code{p_spec} or \code{p_approx}). Default \code{1e5}.}
 
-\item{seed}{seed for the spectral Monte Carlo (the caller's RNG state is
-restored). \code{NULL} uses the current stream.}
+\item{seed}{Integer or \code{NULL}. RNG seed for the spectral Monte Carlo;
+the caller's RNG state is always restored. \code{NULL} uses the current
+stream. Default \code{1}.}
 
-\item{chunk}{number of blocks processed per memory chunk.}
+\item{chunk}{Integer. Number of blocks scored in one memory batch.
+Default \code{5e4}.}
 }
 \value{
-a named list of class \code{sb_control}.
+A named list of class \code{sb_control}.
 }
 \description{
-Technical settings for \code{\link[=strain_test]{strain_test()}}
+Returns a list of internal settings passed to \code{\link[=strain_test]{strain_test()}}
+via its \code{control} argument. The defaults are fine for almost all cases.
+}
+\seealso{
+\code{\link[=strain_test]{strain_test()}}
 }

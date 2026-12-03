@@ -10,21 +10,35 @@
 ## This is the seam between INLA and the method: sb_from_inla() builds one,
 ## and nothing downstream knows about INLA.
 
-#' Assemble the fit object used by every other function
+#' Build an sb_parts by hand
 #'
-#' @param Qprior list of K sparse prior precisions \eqn{Q(\theta_k)}.
-#' @param Qpost list of K sparse posterior precisions \eqn{Q(\theta_k) + D_k}
-#'   of the Gaussian approximation (must be positive definite).
-#' @param mu list of K posterior means (respecting the constraints, if any).
-#' @param weights K integration weights \eqn{\omega_k} (normalised internally).
-#' @param mu0 optional list of K prior means (default zero).
-#' @param constr optional full-row-rank constraint matrix (nc x n) with
-#'   `constr %*% (x - mu0) = 0`. Posterior covariances are kriging-corrected.
-#' @param theta optional K x p matrix of design points (only used for the
-#'   edge-mass check of the extension).
-#' @param likelihood observation family. Only `"gaussian"` unlocks the
-#'   fixed-hyperparameter spectral p-value.
-#' @return an object of class `sb_parts`.
+#' Assembles the fit object that [strain_test()] and other functions
+#' consume, from user-supplied precisions and means. Use this when the
+#' Gaussian approximation comes from something other than INLA.
+#'
+#' @param Qprior List of K sparse prior precisions \eqn{Q(\theta_k)}
+#'   (symmetric, possibly singular for intrinsic models).
+#' @param Qpost List of K sparse posterior precisions
+#'   \eqn{Q(\theta_k) + D_k} (must be positive definite).
+#' @param mu List of K numeric vectors: the posterior mean at each
+#'   \eqn{\theta_k}. Must satisfy `constr %*% (mu - mu0) = 0` when
+#'   constraints are given.
+#' @param weights Numeric vector of length K. Integration weights
+#'   \eqn{\omega_k} (normalised internally).
+#' @param mu0 List of K numeric vectors, or `NULL` (default: zero).
+#'   Prior mean at each \eqn{\theta_k}.
+#' @param constr Matrix (\eqn{n_c \times n}) or `NULL`. Full-row-rank
+#'   constraint matrix satisfying \eqn{A(x - \mu_0) = 0}. When present,
+#'   posterior covariances are kriging-corrected.
+#' @param theta Matrix (K x p) or `NULL`. Hyperparameter design points
+#'   (used only by the extension's edge-mass check).
+#' @param likelihood Character. Observation family, e.g. `"gaussian"`,
+#'   `"poisson"`. Only `"gaussian"` enables the exact spectral p-value
+#'   (`p_spec`); other values get `p_approx`.
+#'
+#' @return An object of class `sb_parts`. See [sb_from_inla()] for the
+#'   full list of elements.
+#' @seealso [sb_from_inla()], [strain_test()]
 #' @export
 sb_fit_parts <- function(Qprior, Qpost, mu, weights, mu0 = NULL, constr = NULL,
                          theta = NULL, likelihood = "unknown") {

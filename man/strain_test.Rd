@@ -2,7 +2,7 @@
 % Please edit documentation in R/diagnose.R
 \name{strain_test}
 \alias{strain_test}
-\title{Check latent Gaussianity of a fitted INLA model}
+\title{Check latent Gaussianity}
 \usage{
 strain_test(
   fit,
@@ -14,67 +14,152 @@ strain_test(
 )
 }
 \arguments{
-\item{fit}{an \code{inla} object fitted with
-\code{control.compute = list(config = TRUE)}, or an \code{sb_parts} object.}
+\item{fit}{An \code{inla} object fitted with
+\code{control.compute = list(config = TRUE)}, or an \code{sb_parts} object
+built by \code{\link[=sb_fit_parts]{sb_fit_parts()}}.}
 
-\item{blocks}{\code{NULL} or \code{"prior"} (default) builds blocks from each
-component's prior correlation at the modal \eqn{\theta};
-\code{"posterior"} uses marginal posterior correlations from the full model,
-grouping nodes the data inform jointly; or a list of integer vectors
-of latent indices (overlap allowed), chosen without looking at the data.
-For a Gaussian likelihood the posterior covariance depends only on the
-design and noise precision, not on y, so posterior blocks are as
-predeclared as prior blocks.  For other likelihoods they depend on y
-through the mode curvature.  See \code{\link[=sb_component_index]{sb_component_index()}}.}
+\item{blocks}{How to partition the latent field into blocks. A block
+\eqn{V} is a set of latent indices; blocks may overlap.
+\describe{
+\item{\code{NULL} or \code{"prior"} (default)}{Builds blocks from each
+component's prior correlations at the modal \eqn{\hat\theta}.
+See \code{\link[=sb_blocks_auto]{sb_blocks_auto()}}.}
+\item{\code{"posterior"}}{Builds blocks from marginal posterior
+correlations of the full model, grouping nodes the data
+inform jointly.}
+\item{A list of integer vectors}{User-supplied blocks.
+Indices are positions in the latent field (1 to \eqn{n}).
+Overlap is allowed. Must be chosen without seeing the data.}
+}}
 
-\item{kappa_design}{predeclared severity of the reciprocal alternative
-(default 3, so gamma = phi^2). Must not be tuned after seeing the data.}
+\item{kappa_design}{Numeric. Predeclared excess kurtosis of the
+alternative (default 3). Sets \eqn{\gamma}, the scale parameter of
+the reciprocal mixture: \eqn{\gamma} solves
+\eqn{3(\gamma - 1)^2 / \gamma = \kappa}. Must not be tuned after
+seeing the data.}
 
-\item{flag_bf}{Bayes factor threshold for flagging (default 10).}
+\item{flag_bf}{Numeric. BF threshold for flagging a block (default 10).}
 
-\item{rho2_floor}{\eqn{\rho^2} threshold below which blocks are weakly informed
-and \code{p_spec} is set to NA (default 0.1).}
+\item{rho2_floor}{Numeric. \eqn{\rho^2} threshold below which a block
+is labelled "weakly informed" (default 0.1).}
 
-\item{control}{technical settings; see \code{\link[=sb_control]{sb_control()}}.}
+\item{control}{A list from \code{\link[=sb_control]{sb_control()}}.}
 }
 \value{
-an object of class \code{strain_test} with \code{table} (per block) and
-\code{clusters} (per cluster). Call \code{\link[=sb_nodes]{sb_nodes()}} for per-node results.
+An object of class \code{strain_test}, a list with:
+\describe{
+\item{\code{table}}{\code{data.frame}, one row per block: \code{block}, \code{m} (block
+size), \code{M}, \code{kappa_hat}, \code{rho2}, \code{p_univ}, \code{logBF}, \code{reading},
+\code{flagged}, \code{cluster}, and (Gaussian) \code{p_spec} or (non-Gaussian)
+\code{p_approx}.}
+\item{\code{blocks}}{List of integer vectors (latent indices per block).}
+\item{\code{clusters}}{\code{data.frame}, one row per flagged cluster.}
+\item{\code{M_node}}{N x K matrix of \eqn{M} at each \eqn{\theta_k}.}
+\item{\code{w}}{Integration weights over \eqn{\theta}.}
+\item{\code{likelihood}}{The observation family (\code{"gaussian"}, etc.).}
+\item{\code{kappa_design}, \code{gamma}}{The alternative's kappa and scale.}
+\item{\code{flag_bf}, \code{rho2_floor}}{Thresholds used.}
+\item{\code{block_source}}{\code{"prior"}, \code{"posterior"}, or \code{"user"}.}
+\item{\code{skipped}}{Named character: components not assessed, with reason.}
+\item{\code{unassessed}}{List of latent indices not covered by any block.}
+\item{\code{contents}}{Component layout of the latent field.}
+\item{\code{component_info}}{Per-component metadata for \code{\link[=plot.strain_test]{plot.strain_test()}}.}
+}
+Per-node results are built on the fly by \code{\link[=sb_nodes]{sb_nodes()}}.
+For components with prior \eqn{\tau R}, \code{\link[=sb_lift]{sb_lift()}} gives the matrices
+for a scale refit.
 }
 \description{
-Check latent Gaussianity of a fitted INLA model
+Tests whether the latent field \eqn{x} of a fitted latent Gaussian model
+looks Gaussian, block by block, using only the fitted Gaussian
+approximation. Returns per-block Bayes factors, p-values, and cluster
+assignments.
 }
-\section{Value / reading the output}{
+\details{
+\strong{Blocks and pivots.}
+A block \eqn{V \subset \{1,\ldots,n\}} is a small set of latent indices.
+For each block the code constructs the \emph{pivot}
+\eqn{X = T\,(Q(x - \mu_0))_V}, where \eqn{T} is a whitening map chosen
+so that \eqn{X \sim N(0, I_d)} under the model. Here \eqn{d} is the free
+dimension: \eqn{d = |V|} without constraints, or
+\eqn{d = |V| - \mathrm{rank}(A_V)} with a constraint matrix \eqn{A}.
 
-Each block gets a \emph{reading}:
+\strong{Posterior summaries.}
+Under the Gaussian approximation at configuration \eqn{\theta_k}, the
+pivot has posterior mean \eqn{b} and covariance \eqn{C}. Write
+\eqn{A = I - C = U\,\mathrm{diag}(a)\,U'} and \eqn{d_j = (U'b)_j}.
+The spectrum \eqn{a_1,\ldots,a_d} measures how much the data move each
+direction away from the prior.
+
+\strong{Per-block quantities.}
 \describe{
-\item{strain}{BF \eqn{\ge} \code{flag_bf} and \eqn{\rho^2} above \code{rho2_floor}:
-clear evidence of non-Gaussianity.}
-\item{no strain (informed)}{BF < \code{flag_bf} and \eqn{\rho^2} above \code{rho2_floor}:
-the data can see this block and find no departure.}
-\item{weakly informed}{\eqn{\rho^2} below \code{rho2_floor}: the data carry too little
-information about this block to judge.}
-}
-Key per-block quantities:
-\describe{
-\item{BF}{Bayes factor of the reciprocal scale mixture against the fitted
-model; flagged at \code{flag_bf}.}
-\item{rho2}{\eqn{\rho^2}: how much the data inform the block.}
-\item{p_univ}{Conservative p-value valid for every likelihood.}
-\item{kappa_hat}{Attenuated excess kurtosis, for comparing blocks.}
-\item{p_spec}{Gaussian likelihoods only: exact spectral p-value at the
-modal \eqn{\theta}, computed only for flagged blocks; \code{NA} otherwise.}
-\item{p_approx}{Non-Gaussian likelihoods only: spectral p-value under
-the Gaussian approximation at the modal \eqn{\theta}; can be too small
-for low counts.  Computed only for flagged blocks; \code{NA} otherwise.}
-}
-\code{summary()} shows the flagged clusters block by block.
-\code{as.data.frame()} gives the full block table; pass \code{full = TRUE} for
-technical columns.
-For components with prior \eqn{\tau R}, \code{\link[=sb_lift]{sb_lift()}} gives the matrices for a
-scale refit.
-Cost is linear in the number of \eqn{\theta} configurations; fitting with
-\code{control.inla = list(int.strategy = "ccd")} (or \code{"eb"} for a quick screen)
-reduces it.
+\item{\eqn{M}}{Expected score:
+\deqn{M = \frac{(\sum d_j^2 - \sum a_j)^2}{4} + \frac{\sum a_j^2}{2}
+          - \sum a_j d_j^2.}
+Averaged over \eqn{\theta} with weights \eqn{w_k}.}
+\item{\eqn{\rho^2}}{Informativeness:
+\deqn{\rho^2 = \frac{2\sum a_j^4 + (\sum a_j^2)^2}{d(d+2)}.}
+Ranges from 0 (data say nothing about the block) to 1
+(data fully determine it).}
+\item{\eqn{\hat\kappa}}{Attenuated excess kurtosis:
+\eqn{\hat\kappa = 12 M / \{d(d+2)\}}.}
+\item{BF}{Bayes factor against the reciprocal scale mixture. The
+alternative draws \eqn{S = 1/\gamma} with probability
+\eqn{\gamma/(\gamma+1)} and \eqn{S = \gamma} with probability
+\eqn{1/(\gamma+1)}, so \eqn{E[S] = 1}. The log Bayes factor at
+scale \eqn{s} is
+\deqn{\log B(s) = -\tfrac{1}{2}\sum_j \log(1 + a_j(s-1))
+          + \tfrac{s-1}{2}\sum_j \frac{d_j^2}{1 + a_j(s-1)}.}
+Integrated: \eqn{BF = \frac{\gamma}{\gamma+1}B(1/\gamma)
+    + \frac{1}{\gamma+1}B(\gamma)}, averaged over \eqn{\theta} with
+weights \eqn{w_k}.}
+\item{p_univ}{Conservative p-value from the Markov bound on the
+stop-loss transform of the reference law. Valid for any likelihood.}
+\item{p_spec}{Gaussian likelihood only. Exact spectral p-value at
+the modal \eqn{\hat\theta}, computed only for flagged blocks
+(\eqn{BF \ge} \code{flag_bf}); \code{NA} otherwise. Uses the fact that under
+a Gaussian likelihood at fixed \eqn{\theta}, \eqn{b \sim N(0, A)}.}
+\item{p_approx}{Non-Gaussian likelihoods only. Same computation as
+\code{p_spec}, but the \eqn{b \sim N(0, A)} identity holds only
+approximately (it assumes the Gaussian approximation is exact).
+Can be too small for low-count data. Computed only for flagged
+blocks; \code{NA} otherwise.}
 }
 
+\strong{Integration over \eqn{\theta}.}
+\eqn{M}, \eqn{\rho^2}, and BF are integrated over \eqn{\theta} with
+the weights \eqn{w_k}. \code{p_spec} / \code{p_approx} are computed at the
+modal \eqn{\hat\theta} for flagged blocks only.
+
+\strong{Flags and clusters.}
+A block with \eqn{BF \ge} \code{flag_bf} and \eqn{\rho^2 \ge} \code{rho2_floor}
+is flagged ("strain"). A block with \eqn{\rho^2 <} \code{rho2_floor} is
+"weakly informed". Flagged blocks whose node sets overlap or touch
+are grouped into clusters.
+
+\strong{Cost.} Linear in the number of \eqn{\theta} integration points
+\eqn{K}. Use \code{int.strategy = "eb"} (K=1) for a quick screen or
+\code{"ccd"} for a full run.
+}
+\examples{
+\donttest{
+library(INLA)
+set.seed(1)
+n <- 200
+x <- cumsum(rnorm(n))
+y <- x + rnorm(n, sd = 0.5)
+dat <- data.frame(y = y, idx = 1:n)
+fit <- inla(y ~ 1 + f(idx, model = "rw1", constr = TRUE),
+            data = dat,
+            control.compute = list(config = TRUE),
+            control.inla = list(int.strategy = "eb"))
+res <- strain_test(fit)
+print(res)
+summary(res)
+as.data.frame(res)
+}
+}
+\seealso{
+\code{\link[=sb_blocks_auto]{sb_blocks_auto()}}, \code{\link[=sb_nodes]{sb_nodes()}}, \code{\link[=sb_lift]{sb_lift()}}, \code{\link[=sb_control]{sb_control()}},
+\code{\link[=sb_from_inla]{sb_from_inla()}}, \code{\link[=sb_fit_parts]{sb_fit_parts()}}
+}

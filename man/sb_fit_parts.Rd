@@ -2,7 +2,7 @@
 % Please edit documentation in R/parts.R
 \name{sb_fit_parts}
 \alias{sb_fit_parts}
-\title{Assemble the fit object used by every other function}
+\title{Build an sb_parts by hand}
 \usage{
 sb_fit_parts(
   Qprior,
@@ -16,29 +16,42 @@ sb_fit_parts(
 )
 }
 \arguments{
-\item{Qprior}{list of K sparse prior precisions \eqn{Q(\theta_k)}.}
+\item{Qprior}{List of K sparse prior precisions \eqn{Q(\theta_k)}
+(symmetric, possibly singular for intrinsic models).}
 
-\item{Qpost}{list of K sparse posterior precisions \eqn{Q(\theta_k) + D_k}
-of the Gaussian approximation (must be positive definite).}
+\item{Qpost}{List of K sparse posterior precisions
+\eqn{Q(\theta_k) + D_k} (must be positive definite).}
 
-\item{mu}{list of K posterior means (respecting the constraints, if any).}
+\item{mu}{List of K numeric vectors: the posterior mean at each
+\eqn{\theta_k}. Must satisfy \code{constr \%*\% (mu - mu0) = 0} when
+constraints are given.}
 
-\item{weights}{K integration weights \eqn{\omega_k} (normalised internally).}
+\item{weights}{Numeric vector of length K. Integration weights
+\eqn{\omega_k} (normalised internally).}
 
-\item{mu0}{optional list of K prior means (default zero).}
+\item{mu0}{List of K numeric vectors, or \code{NULL} (default: zero).
+Prior mean at each \eqn{\theta_k}.}
 
-\item{constr}{optional full-row-rank constraint matrix (nc x n) with
-\code{constr \%*\% (x - mu0) = 0}. Posterior covariances are kriging-corrected.}
+\item{constr}{Matrix (\eqn{n_c \times n}) or \code{NULL}. Full-row-rank
+constraint matrix satisfying \eqn{A(x - \mu_0) = 0}. When present,
+posterior covariances are kriging-corrected.}
 
-\item{theta}{optional K x p matrix of design points (only used for the
-edge-mass check of the extension).}
+\item{theta}{Matrix (K x p) or \code{NULL}. Hyperparameter design points
+(used only by the extension's edge-mass check).}
 
-\item{likelihood}{observation family. Only \code{"gaussian"} unlocks the
-fixed-hyperparameter spectral p-value.}
+\item{likelihood}{Character. Observation family, e.g. \code{"gaussian"},
+\code{"poisson"}. Only \code{"gaussian"} enables the exact spectral p-value
+(\code{p_spec}); other values get \code{p_approx}.}
 }
 \value{
-an object of class \code{sb_parts}.
+An object of class \code{sb_parts}. See \code{\link[=sb_from_inla]{sb_from_inla()}} for the
+full list of elements.
 }
 \description{
-Assemble the fit object used by every other function
+Assembles the fit object that \code{\link[=strain_test]{strain_test()}} and other functions
+consume, from user-supplied precisions and means. Use this when the
+Gaussian approximation comes from something other than INLA.
+}
+\seealso{
+\code{\link[=sb_from_inla]{sb_from_inla()}}, \code{\link[=strain_test]{strain_test()}}
 }

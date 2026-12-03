@@ -2,27 +2,46 @@
 % Please edit documentation in R/lift.R
 \name{sb_lift}
 \alias{sb_lift}
-\title{Lift-matrix decomposition for a flagged cluster}
+\title{Lift matrices for a scale refit}
 \usage{
 sb_lift(fit, res, cluster = NULL)
 }
 \arguments{
-\item{fit}{an \code{inla} object with \code{control.compute = list(config = TRUE)}.}
+\item{fit}{An \code{inla} object with
+\code{control.compute = list(config = TRUE)}.}
 
-\item{res}{a \code{\link[=strain_test]{strain_test()}} result with at least one flagged cluster.}
+\item{res}{A \code{\link[=strain_test]{strain_test()}} result with at least one flagged cluster.}
 
-\item{cluster}{a cluster id from \code{res$clusters}. Default: highest-BF
-flagged cluster.}
+\item{cluster}{Integer. A cluster id from \code{res$clusters}. Default:
+the cluster with the highest BF.}
 }
 \value{
-a list with \code{component}, \code{nodes} (latent-index), \code{nodes_local}
-(index within the component), \code{C1} (\eqn{R - G}), \code{C2} (\eqn{G}),
-and \code{constr} (the component's constraint rows, or \code{NULL}).
+A list with:
+\describe{
+\item{\code{component}}{Character. Name of the latent component.}
+\item{\code{nodes}}{Integer. Latent-field indices of the cluster's nodes.}
+\item{\code{nodes_local}}{Integer. Indices within the component (1-based).}
+\item{\code{C1}}{Sparse matrix (\eqn{R - G}). The part at scale 1.}
+\item{\code{C2}}{Sparse matrix (\eqn{G}). The part at scale \eqn{s^{-1}}.}
+\item{\code{constr}}{Constraint matrix for the component, or \code{NULL}.}
+}
 }
 \description{
-Given a scale \eqn{s} on the cluster's nodes, the component's prior precision
-becomes \eqn{\tau (C_1 + C_2 / s)}, which can be fitted in INLA with
-\code{model = "generic3"}. Only components whose prior has the form
-\eqn{\tau R} are supported; others produce an error. See the worked example
-in \code{scratch/example-refit.R}.
+Decomposes the component's structure matrix \eqn{R} into two parts so
+that the prior precision under a local scale \eqn{s} on the flagged
+cluster's nodes is
+\deqn{Q(\tau, s) = \tau\bigl[(R - G) + s^{-1}\,G\bigr] = \tau(C_1 + s^{-1} C_2).}
+At \eqn{s = 1} this gives back \eqn{\tau R} (the original model).
+The user fits the extended model in INLA with \code{model = "generic3"} and
+\code{Cmatrix = list(C1, C2)}.
+}
+\details{
+Only components whose prior has the scale-only form \eqn{\tau R} are
+supported (the off-diagonal pattern of \eqn{R} must be the same at
+every \eqn{\theta}). The fit must have at least 2 configurations
+(not \code{int.strategy = "eb"}).
+}
+\seealso{
+\code{\link[=strain_test]{strain_test()}}, demo script \code{demo/04-other-models.R} for a
+worked generic3 refit example.
 }

@@ -2,29 +2,77 @@
 % Please edit documentation in R/blocks.R
 \name{sb_blocks_auto}
 \alias{sb_blocks_auto}
-\title{Automatic LGOCV blocks for every latent component}
+\title{Build blocks automatically}
 \usage{
 sb_blocks_auto(parts, d_target = 3L, source = "prior", seed = 1L)
 }
 \arguments{
-\item{parts}{an \code{sb_parts} object with \code{contents}.}
+\item{parts}{An \code{sb_parts} object (from \code{\link[=sb_from_inla]{sb_from_inla()}} or
+\code{\link[=sb_fit_parts]{sb_fit_parts()}}) with \code{contents}, or an \code{inla} fit (which is
+converted internally).}
 
-\item{d_target}{minimum free directions per block (default 3).}
+\item{d_target}{Integer. Minimum free dimension \eqn{d} per block
+(default 3). The actual block size is \eqn{m = d + r}, where
+\eqn{r} is the rank of the constraint matrix restricted to the block.}
 
-\item{source}{\code{"prior"} (default) grows blocks from prior correlations;
-\code{"posterior"} uses marginal posterior correlations from the full model.}
+\item{source}{Character. Which correlations to use for growing blocks:
+\describe{
+\item{\code{"prior"} (default)}{Correlations from the prior precision
+\eqn{Q(\hat\theta)}. These depend on the data only through
+\eqn{\hat\theta}.}
+\item{\code{"posterior"}}{Marginal correlations from the posterior
+precision \eqn{Q(\hat\theta) + D}, where
+\eqn{D = A^\top W A} is the likelihood curvature (the
+observation-precision contribution). This groups nodes the data
+inform jointly; for Gaussian likelihoods with constant noise,
+prior and posterior blocks are nearly identical.}
+}}
 
-\item{seed}{RNG seed for the iid shortcut.}
+\item{seed}{Integer. RNG seed for the random partition of iid
+components (default 1).}
 }
 \value{
-a list of integer vectors with attributes \code{component} (tag per block),
-\code{centres}, \code{info}, \code{theta_source}, \code{seed}, \code{source}.
+A list of integer vectors (latent indices per block), with
+attributes:
+\describe{
+\item{\code{component}}{Character. Component tag for each block.}
+\item{\code{info}}{\code{data.frame} with columns \code{m} (block size),
+\code{rank_C} (constraint rank in the block), \code{d} (free dimension).}
+\item{\code{source}}{\code{"prior"} or \code{"posterior"}.}
+\item{\code{centres}}{List of seed nodes.}
+\item{\code{skipped}}{Named character: components not assessed, with
+reason.}
+\item{\code{unassessed}}{List of latent indices not covered.}
+}
 }
 \description{
-Blocks are grown from each seed's most correlated not-yet-used 2-hop
-neighbours (prior correlation at the modal theta), accepted when the
-block's projected prior precision is positive definite and at least half
-its nodes are new (half-overlap rule). Loops over all components in
-\code{parts$contents}, skipping predictors, fixed effects (length 1), and
-components too short for \code{d_target}.
+Partitions every latent component into half-overlapping blocks grown
+from correlation neighbourhoods. Returns a list of integer vectors
+(latent indices), ready for \code{\link[=strain_test]{strain_test()}}.
+}
+\details{
+The algorithm runs per component. For structured components (rw1,
+besag, etc.):
+\enumerate{
+\item Candidates: all nodes within 2 hops in the precision's graph.
+\item Rank by absolute correlation (after constraint correction for
+intrinsic models).
+\item Each seed takes the \eqn{m - 1} most correlated unused
+candidates.
+\item Check that the restricted prior precision \eqn{Q_{VV}}
+(projected onto the constraint null-space when needed) is
+positive definite. If not, skip the seed.
+\item Mark half the block's nodes as used (half-overlap stride).
+}
+Uncovered nodes are merged into a graph-neighbour's block. Nodes
+in graph components (islands) with no neighbour in any block are
+left unassessed.
+
+\strong{iid components} are partitioned at random into blocks of size 3.
+
+\strong{Skipped components}: the INLA predictor, fixed effects (length 1),
+and components shorter than \code{d_target + 1}.
+}
+\seealso{
+\code{\link[=strain_test]{strain_test()}}, \code{\link[=sb_from_inla]{sb_from_inla()}}
 }

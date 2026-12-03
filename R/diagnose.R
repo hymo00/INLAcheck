@@ -6,7 +6,64 @@
 ## Hyperparameters are integrated with the weights omega_k.
 ## p_spec is computed for flagged blocks only (Gaussian likelihood).
 
-## ---- triplet-based vectorised submatrix extraction -------------------------
+## ---- precomputed position-based submatrix extraction ------------------------
+## Before the theta loop: one bulk match() per matrix type (Q, Si).
+## Inside the theta loop: x[pos] — no hashing, no allocation.
+
+.precompute_gather <- function(G, blocks, Nsets) {
+  n <- nrow(G)
+  cols_rep <- rep(seq_len(ncol(G)), diff(G@p))
+  matrix_keys <- G@i + as.double(cols_rep - 1L) * n
+
+  N <- length(blocks)
+  nV <- lengths(blocks); nN <- lengths(Nsets)
+  sizes_vv <- nV * nV; sizes_nv <- nN * nV; sizes_nn <- nN * nN
+
+  all_r <- vector("list", 3L * N); all_c <- vector("list", 3L * N)
+  for (i in seq_len(N)) {
+    V <- blocks[[i]]; Ns <- Nsets[[i]]
+    j <- (i - 1L) * 3L
+    all_r[[j + 1L]] <- rep(V, nV[i]);  all_c[[j + 1L]] <- rep(V, each = nV[i])
+    all_r[[j + 2L]] <- rep(Ns, nV[i]); all_c[[j + 2L]] <- rep(V, each = nN[i])
+    all_r[[j + 3L]] <- rep(Ns, nN[i]); all_c[[j + 3L]] <- rep(Ns, each = nN[i])
+  }
+  ar <- unlist(all_r, use.names = FALSE); ac <- unlist(all_c, use.names = FALSE)
+  query_keys <- (ar - 1L) + as.double(ac - 1L) * n
+  all_pos <- match(query_keys, matrix_keys, nomatch = 0L)
+
+  qvv_pos <- vector("list", N)
+  qnv_pos <- vector("list", N); qnv_nr <- nN; qnv_nc <- nV
+  snn_pos <- vector("list", N)
+  offset <- 0L
+  for (i in seq_len(N)) {
+    s1 <- sizes_vv[i]; s2 <- sizes_nv[i]; s3 <- sizes_nn[i]
+    qvv_pos[[i]] <- all_pos[offset + seq_len(s1)]; offset <- offset + s1
+    qnv_pos[[i]] <- all_pos[offset + seq_len(s2)]; offset <- offset + s2
+    snn_pos[[i]] <- all_pos[offset + seq_len(s3)]; offset <- offset + s3
+  }
+  list(p = G@p, i = G@i,
+       qvv_pos = qvv_pos, qvv_dim = nV,
+       qnv_pos = qnv_pos, qnv_nr = nN, qnv_nc = nV,
+       snn_pos = snn_pos, snn_dim = nN)
+}
+
+.same_pattern <- function(G, bp) {
+  identical(G@p, bp$p) && identical(G@i, bp$i)
+}
+
+.fast_gather_q <- function(x_vec, pos, nr, nc) {
+  vals <- numeric(length(pos))
+  nz <- pos > 0L
+  vals[nz] <- x_vec[pos[nz]]
+  matrix(vals, nr, nc)
+}
+
+.fast_gather_si <- function(x_vec, pos, nr, nc) {
+  if (any(pos == 0L)) stop("selected-inverse missing entries required by block layout")
+  matrix(x_vec[pos], nr, nc)
+}
+
+## Legacy triplet gather (kept for the INLA-unavailable fallback)
 
 .sym_triplets <- function(X) {
   Xt <- methods::as(methods::as(methods::as(X, "generalMatrix"),
@@ -97,16 +154,26 @@
   pmin(pmax(p, 0), 1)
 }
 
-#' Technical settings for [strain_test()]
+#' Control settings for strain_test
 #'
-#' @param pivot `"auto"` (conditional when constraints exist, marginal
-#'   otherwise), `"marginal"` or `"conditional"`.
-#' @param R_spec Monte Carlo draws for non-isotropic spectra (Gaussian
-#'   likelihood only).
-#' @param seed seed for the spectral Monte Carlo (the caller's RNG state is
-#'   restored). `NULL` uses the current stream.
-#' @param chunk number of blocks processed per memory chunk.
-#' @return a named list of class `sb_control`.
+#' Returns a list of internal settings passed to [strain_test()]
+#' via its `control` argument. The defaults are fine for almost all cases.
+#'
+#' @param pivot Character. How the block pivot is constructed:
+#'   `"auto"` (default) chooses `"conditional"` when the model has
+#'   constraints, `"marginal"` otherwise. `"marginal"` whitens the block
+#'   with \eqn{Q_{VV}^{-1/2}}; `"conditional"` projects out the constraint
+#'   directions first. With constraints, only `"conditional"` gives a
+#'   pivot whose law is independent of the exterior.
+#' @param R_spec Integer. Number of Monte Carlo draws for the spectral
+#'   p-value (`p_spec` or `p_approx`). Default `1e5`.
+#' @param seed Integer or `NULL`. RNG seed for the spectral Monte Carlo;
+#'   the caller's RNG state is always restored. `NULL` uses the current
+#'   stream. Default `1`.
+#' @param chunk Integer. Number of blocks scored in one memory batch.
+#'   Default `5e4`.
+#' @return A named list of class `sb_control`.
+#' @seealso [strain_test()]
 #' @export
 sb_control <- function(pivot = c("auto", "marginal", "conditional"),
                        R_spec = 1e5L, seed = 1L,
@@ -120,56 +187,148 @@ sb_control <- function(pivot = c("auto", "marginal", "conditional"),
             class = "sb_control")
 }
 
-#' Check latent Gaussianity of a fitted INLA model
+#' Check latent Gaussianity
 #'
-#' @param fit an `inla` object fitted with
-#'   `control.compute = list(config = TRUE)`, or an `sb_parts` object.
-#' @param blocks `NULL` or `"prior"` (default) builds blocks from each
-#'   component's prior correlation at the modal \eqn{\theta};
-#'   `"posterior"` uses marginal posterior correlations from the full model,
-#'   grouping nodes the data inform jointly; or a list of integer vectors
-#'   of latent indices (overlap allowed), chosen without looking at the data.
-
-#' @param kappa_design predeclared severity of the reciprocal alternative
-#'   (default 3, so gamma = phi^2). Must not be tuned after seeing the data.
-#' @param flag_bf Bayes factor threshold for flagging (default 10).
-#' @param rho2_floor \eqn{\rho^2} threshold below which blocks are weakly informed
-#'   and `p_spec` is set to NA (default 0.1).
-#' @param control technical settings; see [sb_control()].
-#' @return an object of class `strain_test` with `table` (per block) and
-#'   `clusters` (per cluster). Call [sb_nodes()] for per-node results.
+#' Tests whether the latent field \eqn{x} of a fitted latent Gaussian model
+#' looks Gaussian, block by block, using only the fitted Gaussian
+#' approximation. Returns per-block Bayes factors, p-values, and cluster
+#' assignments.
 #'
-#' @section Value / reading the output:
-#' Each block gets a \emph{reading}:
+#' @param fit An `inla` object fitted with
+#'   `control.compute = list(config = TRUE)`, or an `sb_parts` object
+#'   built by [sb_fit_parts()].
+#' @param blocks How to partition the latent field into blocks. A block
+#'   \eqn{V} is a set of latent indices; blocks may overlap.
+#'   \describe{
+#'     \item{`NULL` or `"prior"` (default)}{Builds blocks from each
+#'       component's prior correlations at the modal \eqn{\hat\theta}.
+#'       See [sb_blocks_auto()].}
+#'     \item{`"posterior"`}{Builds blocks from marginal posterior
+#'       correlations of the full model, grouping nodes the data
+#'       inform jointly.}
+#'     \item{A list of integer vectors}{User-supplied blocks.
+#'       Indices are positions in the latent field (1 to \eqn{n}).
+#'       Overlap is allowed. Must be chosen without seeing the data.}
+#'   }
+#' @param kappa_design Numeric. Predeclared excess kurtosis of the
+#'   alternative (default 3). Sets \eqn{\gamma}, the scale parameter of
+#'   the reciprocal mixture: \eqn{\gamma} solves
+#'   \eqn{3(\gamma - 1)^2 / \gamma = \kappa}. Must not be tuned after
+#'   seeing the data.
+#' @param flag_bf Numeric. BF threshold for flagging a block (default 10).
+#' @param rho2_floor Numeric. \eqn{\rho^2} threshold below which a block
+#'   is labelled "weakly informed" (default 0.1).
+#' @param control A list from [sb_control()].
+#'
+#' @details
+#' **Blocks and pivots.**
+#' A block \eqn{V \subset \{1,\ldots,n\}} is a small set of latent indices.
+#' For each block the code constructs the \emph{pivot}
+#' \eqn{X = T\,(Q(x - \mu_0))_V}, where \eqn{T} is a whitening map chosen
+#' so that \eqn{X \sim N(0, I_d)} under the model. Here \eqn{d} is the free
+#' dimension: \eqn{d = |V|} without constraints, or
+#' \eqn{d = |V| - \mathrm{rank}(A_V)} with a constraint matrix \eqn{A}.
+#'
+#' **Posterior summaries.**
+#' Under the Gaussian approximation at configuration \eqn{\theta_k}, the
+#' pivot has posterior mean \eqn{b} and covariance \eqn{C}. Write
+#' \eqn{A = I - C = U\,\mathrm{diag}(a)\,U'} and \eqn{d_j = (U'b)_j}.
+#' The spectrum \eqn{a_1,\ldots,a_d} measures how much the data move each
+#' direction away from the prior.
+#'
+#' **Per-block quantities.**
 #' \describe{
-#'   \item{strain}{BF \eqn{\ge} `flag_bf` and \eqn{\rho^2} above `rho2_floor`:
-#'     clear evidence of non-Gaussianity.}
-#'   \item{no strain (informed)}{BF < `flag_bf` and \eqn{\rho^2} above `rho2_floor`:
-#'     the data can see this block and find no departure.}
-#'   \item{weakly informed}{\eqn{\rho^2} below `rho2_floor`: the data carry too little
-#'     information about this block to judge.}
+#'   \item{\eqn{M}}{Expected score:
+#'     \deqn{M = \frac{(\sum d_j^2 - \sum a_j)^2}{4} + \frac{\sum a_j^2}{2}
+#'           - \sum a_j d_j^2.}
+#'     Averaged over \eqn{\theta} with weights \eqn{w_k}.}
+#'   \item{\eqn{\rho^2}}{Informativeness:
+#'     \deqn{\rho^2 = \frac{2\sum a_j^4 + (\sum a_j^2)^2}{d(d+2)}.}
+#'     Ranges from 0 (data say nothing about the block) to 1
+#'     (data fully determine it).}
+#'   \item{\eqn{\hat\kappa}}{Attenuated excess kurtosis:
+#'     \eqn{\hat\kappa = 12 M / \{d(d+2)\}}.}
+#'   \item{BF}{Bayes factor against the reciprocal scale mixture. The
+#'     alternative draws \eqn{S = 1/\gamma} with probability
+#'     \eqn{\gamma/(\gamma+1)} and \eqn{S = \gamma} with probability
+#'     \eqn{1/(\gamma+1)}, so \eqn{E[S] = 1}. The log Bayes factor at
+#'     scale \eqn{s} is
+#'     \deqn{\log B(s) = -\tfrac{1}{2}\sum_j \log(1 + a_j(s-1))
+#'           + \tfrac{s-1}{2}\sum_j \frac{d_j^2}{1 + a_j(s-1)}.}
+#'     Integrated: \eqn{BF = \frac{\gamma}{\gamma+1}B(1/\gamma)
+#'     + \frac{1}{\gamma+1}B(\gamma)}, averaged over \eqn{\theta} with
+#'     weights \eqn{w_k}.}
+#'   \item{p_univ}{Conservative p-value from the Markov bound on the
+#'     stop-loss transform of the reference law. Valid for any likelihood.}
+#'   \item{p_spec}{Gaussian likelihood only. Exact spectral p-value at
+#'     the modal \eqn{\hat\theta}, computed only for flagged blocks
+#'     (\eqn{BF \ge} `flag_bf`); `NA` otherwise. Uses the fact that under
+#'     a Gaussian likelihood at fixed \eqn{\theta}, \eqn{b \sim N(0, A)}.}
+#'   \item{p_approx}{Non-Gaussian likelihoods only. Same computation as
+#'     `p_spec`, but the \eqn{b \sim N(0, A)} identity holds only
+#'     approximately (it assumes the Gaussian approximation is exact).
+#'     Can be too small for low-count data. Computed only for flagged
+#'     blocks; `NA` otherwise.}
 #' }
-#' Key per-block quantities:
+#'
+#' **Integration over \eqn{\theta}.**
+#' \eqn{M}, \eqn{\rho^2}, and BF are integrated over \eqn{\theta} with
+#' the weights \eqn{w_k}. `p_spec` / `p_approx` are computed at the
+#' modal \eqn{\hat\theta} for flagged blocks only.
+#'
+#' **Flags and clusters.**
+#' A block with \eqn{BF \ge} `flag_bf` and \eqn{\rho^2 \ge} `rho2_floor`
+#' is flagged ("strain"). A block with \eqn{\rho^2 <} `rho2_floor` is
+#' "weakly informed". Flagged blocks whose node sets overlap or touch
+#' are grouped into clusters.
+#'
+#' **Cost.** Linear in the number of \eqn{\theta} integration points
+#' \eqn{K}. Use `int.strategy = "eb"` (K=1) for a quick screen or
+#' `"ccd"` for a full run.
+#'
+#' @return An object of class `strain_test`, a list with:
 #' \describe{
-#'   \item{BF}{Bayes factor of the reciprocal scale mixture against the fitted
-#'     model; flagged at `flag_bf`.}
-#'   \item{rho2}{\eqn{\rho^2}: how much the data inform the block.}
-#'   \item{p_univ}{Conservative p-value valid for every likelihood.}
-#'   \item{kappa_hat}{Attenuated excess kurtosis, for comparing blocks.}
-#'   \item{p_spec}{Gaussian likelihoods only: exact spectral p-value at the
-#'     modal \eqn{\theta}, computed only for flagged blocks; `NA` otherwise.}
-#'   \item{p_approx}{Non-Gaussian likelihoods only: spectral p-value under
-#'     the Gaussian approximation at the modal \eqn{\theta}; can be too small
-#'     for low counts.  Computed only for flagged blocks; `NA` otherwise.}
+#'   \item{`table`}{`data.frame`, one row per block: `block`, `m` (block
+#'     size), `M`, `kappa_hat`, `rho2`, `p_univ`, `logBF`, `reading`,
+#'     `flagged`, `cluster`, and (Gaussian) `p_spec` or (non-Gaussian)
+#'     `p_approx`.}
+#'   \item{`blocks`}{List of integer vectors (latent indices per block).}
+#'   \item{`clusters`}{`data.frame`, one row per flagged cluster.}
+#'   \item{`M_node`}{N x K matrix of \eqn{M} at each \eqn{\theta_k}.}
+#'   \item{`w`}{Integration weights over \eqn{\theta}.}
+#'   \item{`likelihood`}{The observation family (`"gaussian"`, etc.).}
+#'   \item{`kappa_design`, `gamma`}{The alternative's kappa and scale.}
+#'   \item{`flag_bf`, `rho2_floor`}{Thresholds used.}
+#'   \item{`block_source`}{`"prior"`, `"posterior"`, or `"user"`.}
+#'   \item{`skipped`}{Named character: components not assessed, with reason.}
+#'   \item{`unassessed`}{List of latent indices not covered by any block.}
+#'   \item{`contents`}{Component layout of the latent field.}
+#'   \item{`component_info`}{Per-component metadata for [plot.strain_test()].}
 #' }
-#' `summary()` shows the flagged clusters block by block.
-#' `as.data.frame()` gives the full block table; pass `full = TRUE` for
-#' technical columns.
-#' For components with prior \eqn{\tau R}, [sb_lift()] gives the matrices for a
-#' scale refit.
-#' Cost is linear in the number of \eqn{\theta} configurations; fitting with
-#' `control.inla = list(int.strategy = "ccd")` (or `"eb"` for a quick screen)
-#' reduces it.
+#' Per-node results are built on the fly by [sb_nodes()].
+#' For components with prior \eqn{\tau R}, [sb_lift()] gives the matrices
+#' for a scale refit.
+#'
+#' @seealso [sb_blocks_auto()], [sb_nodes()], [sb_lift()], [sb_control()],
+#'   [sb_from_inla()], [sb_fit_parts()]
+#'
+#' @examples
+#' \donttest{
+#' library(INLA)
+#' set.seed(1)
+#' n <- 200
+#' x <- cumsum(rnorm(n))
+#' y <- x + rnorm(n, sd = 0.5)
+#' dat <- data.frame(y = y, idx = 1:n)
+#' fit <- inla(y ~ 1 + f(idx, model = "rw1", constr = TRUE),
+#'             data = dat,
+#'             control.compute = list(config = TRUE),
+#'             control.inla = list(int.strategy = "eb"))
+#' res <- strain_test(fit)
+#' print(res)
+#' summary(res)
+#' as.data.frame(res)
+#' }
 #' @export
 strain_test <- function(fit, blocks = NULL, kappa_design = 3,
                         flag_bf = 10, rho2_floor = 0.1,
@@ -261,29 +420,54 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
   dim_groups <- lapply(unique_dims, function(d) which(dims == d))
   names(dim_groups) <- as.character(unique_dims)
 
+  ## N-sets and index precomputation (pattern is constant across theta)
+  Qk_abs <- methods::as(abs(methods::as(parts$Qprior[[kmode]], "generalMatrix")),
+                        "CsparseMatrix")
+  MN <- methods::as((Qk_abs %*% MV) != 0 | MV != 0, "CsparseMatrix")
+  Nsets <- lapply(seq_len(N), function(bi) {
+    p1 <- MN@p[bi] + 1L; p2 <- MN@p[bi + 1L]
+    if (p1 > p2) integer(0) else MN@i[p1:p2] + 1L
+  })
+
+  ## Selected inverse at the modal theta: probe INLA availability, cache for reuse
+  Si_cache <- sb_selinv(parts$Qpost[[kmode]], Nsets, MF = MN, constr = parts$constr)
+  has_selinv <- !is.null(Si_cache)
+  if (!has_selinv) message("INLA not available: per-block solves (slow for large n)")
+
+  ## Precompute CSC positions for the Q and Si patterns (once, before theta loop)
+  bp_Q <- bp_Si <- NULL
+  if (has_selinv) {
+    Qg <- methods::as(methods::as(parts$Qprior[[kmode]], "generalMatrix"), "CsparseMatrix")
+    bp_Q <- .precompute_gather(Qg, blocks, Nsets)
+    Sig <- methods::as(methods::as(Si_cache, "generalMatrix"), "CsparseMatrix")
+    bp_Si <- .precompute_gather(Sig, blocks, Nsets)
+    rm(Qg, Sig)
+  }
+
+  ## Per-theta worker: returns per-block scores and (for kmode) eigen-spectra
   for (k in seq_len(K)) {
 
-    ## N-sets: V plus its prior Markov blanket (stays within the component)
-    Qk_abs <- methods::as(abs(methods::as(parts$Qprior[[k]], "generalMatrix")),
-                          "CsparseMatrix")
-    MN <- methods::as((Qk_abs %*% MV) != 0 | MV != 0, "CsparseMatrix")
-    Nsets <- lapply(seq_len(N), function(bi) {
-      p1 <- MN@p[bi] + 1L; p2 <- MN@p[bi + 1L]
-      if (p1 > p2) integer(0) else MN@i[p1:p2] + 1L
-    })
-
-    Si_raw <- sb_selinv(parts$Qpost[[k]], Nsets, MF = MN, constr = parts$constr)
-    Si <- if (!is.null(Si_raw)) methods::as(methods::as(Si_raw, "generalMatrix"), "CsparseMatrix")
-          else NULL
-    if (is.null(Si) && !selinv_msg_shown) {
-      message("INLA not available: per-block solves (slow for large n)")
-      selinv_msg_shown <- TRUE
+    if (k == kmode && has_selinv) {
+      Si <- methods::as(methods::as(Si_cache, "generalMatrix"), "CsparseMatrix")
+    } else {
+      Si_raw <- sb_selinv(parts$Qpost[[k]], Nsets, MF = MN, constr = parts$constr)
+      Si <- if (!is.null(Si_raw)) methods::as(methods::as(Si_raw, "generalMatrix"), "CsparseMatrix")
+            else NULL
     }
 
     gk <- as.numeric(parts$Qprior[[k]] %*% (parts$mu[[k]] - parts$mu0[[k]]))
 
     use_identity <- !is.null(Si)
-    if (use_identity) {
+    Qx <- Six <- bp_Q_k <- bp_Si_k <- NULL
+    if (use_identity && !is.null(bp_Q)) {
+      Qg_k <- methods::as(methods::as(parts$Qprior[[k]], "generalMatrix"), "CsparseMatrix")
+      bp_Q_k <- if (.same_pattern(Qg_k, bp_Q)) bp_Q
+                else .precompute_gather(Qg_k, blocks, Nsets)
+      Qx <- Qg_k@x
+      bp_Si_k <- if (.same_pattern(Si, bp_Si)) bp_Si
+                 else .precompute_gather(Si, blocks, Nsets)
+      Six <- Si@x
+    } else if (use_identity) {
       tr_Q <- .sym_triplets(parts$Qprior[[k]])
       tr_Si <- .sym_triplets(Si)
     }
@@ -291,7 +475,7 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
     chunk <- control$chunk
     for (start in seq(1L, N, by = chunk)) {
       ids <- start:min(N, start + chunk - 1L)
-      if (use_identity) {
+      if (use_identity && is.null(bp_Q_k)) {
         QVV_mats  <- .gather_blocks(tr_Q,  blocks[ids], blocks[ids])
         QNV_mats  <- .gather_blocks(tr_Q,  Nsets[ids],  blocks[ids])
         SiNN_mats <- .gather_blocks(tr_Si, Nsets[ids],  Nsets[ids])
@@ -305,10 +489,14 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
         V <- blocks[[i]]
         B_i <- B_list[[i]]; tB_i <- tB_list[[i]]
 
-        QVV <- if (use_identity) QVV_mats[[jj]]
-               else as.matrix(parts$Qprior[[k]][V, V, drop = FALSE])
+        if (use_identity && !is.null(bp_Q_k)) {
+          QVV <- .fast_gather_q(Qx, bp_Q_k$qvv_pos[[i]], bp_Q_k$qvv_dim[i], bp_Q_k$qvv_dim[i])
+        } else if (use_identity) {
+          QVV <- QVV_mats[[jj]]
+        } else {
+          QVV <- as.matrix(parts$Qprior[[k]][V, V, drop = FALSE])
+        }
 
-        ## Pivot with precomputed B: skip QR, inline eigen
         QVV_s <- (QVV + t(QVV)) / 2
         J <- base::crossprod(B_i, QVV_s %*% B_i)
         J <- (J + t(J)) / 2
@@ -322,7 +510,13 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
 
         b_vec <- as.numeric(Tv %*% gk[V])
 
-        if (use_identity) {
+        if (use_identity && !is.null(bp_Q_k)) {
+          QNV <- .fast_gather_q(Qx, bp_Q_k$qnv_pos[[i]], bp_Q_k$qnv_nr[i], bp_Q_k$qnv_nc[i])
+          SiNN <- .fast_gather_si(Six, bp_Si_k$snn_pos[[i]], bp_Si_k$snn_dim[i], bp_Si_k$snn_dim[i])
+          Psi <- base::crossprod(QNV, SiNN %*% QNV)
+          Psi <- (Psi + t(Psi)) / 2
+          C <- Tv %*% Psi %*% t(Tv)
+        } else if (use_identity) {
           QNV <- QNV_mats[[jj]]
           Psi <- base::crossprod(QNV, SiNN_mats[[jj]] %*% QNV)
           Psi <- (Psi + t(Psi)) / 2
@@ -340,7 +534,7 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
         a_store[[jj]] <- 1 - ev$values
         d_store[[jj]] <- as.numeric(crossprod(ev$vectors, b_vec))
       }
-      if (use_identity) rm(QVV_mats, QNV_mats, SiNN_mats)
+      if (use_identity && is.null(bp_Q_k)) rm(QVV_mats, QNV_mats, SiNN_mats)
 
       ## Batch score by dimension group
       for (d_str in names(dim_groups)) {
@@ -352,7 +546,7 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
 
         a_mat <- matrix(NA_real_, d_val, Ng)
         d_mat <- matrix(NA_real_, d_val, Ng)
-        for (gi in seq_along(in_chunk))  {
+        for (gi in seq_along(in_chunk)) {
           a_mat[, gi] <- a_store[[in_chunk[gi]]]
           d_mat[, gi] <- d_store[[in_chunk[gi]]]
         }
@@ -378,6 +572,7 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
     }
     rm(Si)
   }
+  rm(Si_cache, bp_Q, bp_Si)
 
   ## integrate over hyperparameter nodes; BF unavailable if any node fails
   Mbar <- as.numeric(Mk %*% w)
@@ -564,7 +759,8 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
     }
   }
   data.frame(node = all_nodes, component = node_comp, max_BF = max_bf,
-             max_rho2 = max_rho2, cluster = node_cluster, stringsAsFactors = FALSE)
+             "\u03c1\u00b2" = max_rho2, cluster = node_cluster,
+             stringsAsFactors = FALSE, check.names = FALSE)
 }
 
 .build_cluster_table <- function(tab, blocks) {
@@ -572,8 +768,8 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
   if (!length(cl_ids)) return(data.frame(
     cluster = integer(0), component = character(0), n_blocks = integer(0),
     best_block = integer(0), peak_node = integer(0),
-    rho2 = numeric(0), kappa_hat = numeric(0), p_univ = numeric(0), BF = numeric(0),
-    stringsAsFactors = FALSE))
+    "\u03c1\u00b2" = numeric(0), kappa_hat = numeric(0), p_univ = numeric(0), BF = numeric(0),
+    stringsAsFactors = FALSE, check.names = FALSE))
   bf_vec <- exp(tab$logBF)
   node_bf <- sb_node_max_bf(blocks, bf_vec, max(unlist(blocks)))
   rows <- lapply(cl_ids, function(cid) {
@@ -585,9 +781,9 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
     nodes_str <- .compact_range(all_nodes)
     data.frame(cluster = cid, component = comp, nodes = nodes_str,
                n_blocks = length(idx), best_block = best, peak_node = peak,
-               rho2 = tab$rho2_mode[best], kappa_hat = tab$kappa_hat[best],
+               "\u03c1\u00b2" = tab$rho2_mode[best], kappa_hat = tab$kappa_hat[best],
                p_univ = tab$p_univ[best], BF = exp(tab$logBF[best]),
-               stringsAsFactors = FALSE)
+               stringsAsFactors = FALSE, check.names = FALSE)
   })
   do.call(rbind, rows)
 }
@@ -606,13 +802,47 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
 
 ## ---- accessors --------------------------------------------------------------
 
-#' Node table from a strain_test result
+#' Per-node results from a strain_test
 #'
-#' @param x a `strain_test` object.
-#' @return a data.frame with one row per covered node.
+#' Builds a data.frame with one row per latent node covered by at least
+#' one block, summarising the diagnostic across all blocks that contain
+#' the node.
+#'
+#' @param x A `strain_test` object.
+#' @return A `data.frame` with columns:
+#' \describe{
+#'   \item{`node`}{Integer. Latent-field index (1 to \eqn{n}).}
+#'   \item{`component`}{Character. Model component this node belongs to
+#'     (e.g. `"idx"`), or `NA` if unknown.}
+#'   \item{`max_BF`}{Numeric. Largest BF over all informed blocks that
+#'     contain this node.}
+#'   \item{`ρ²`}{Numeric. Largest \eqn{\rho^2} over all blocks
+#'     that contain this node.}
+#'   \item{`cluster`}{Integer. Cluster id if the node belongs to a
+#'     flagged cluster; `NA` otherwise.}
+#' }
+#' @seealso [strain_test()], [plot.strain_test()]
 #' @export
 sb_nodes <- function(x) .build_node_table(x$blocks, x$table, x$contents)
 
+#' Convert a strain_test to a data.frame
+#'
+#' Returns the block table as a plain data.frame, with optional filters
+#' and an extended column set.
+#'
+#' @param x A `strain_test` object.
+#' @param ... Ignored.
+#' @param component Character. Keep only blocks in this component.
+#' @param flagged Logical. If `TRUE`, keep only flagged blocks.
+#' @param cluster Integer. Keep only blocks in this cluster.
+#' @param full Logical. If `TRUE`, append technical columns: `m` (block
+#'   size), `size`, `n_obs_nodes`, `rho2_mode`, `M`, `logBF`,
+#'   `logB_minus`, `logB_plus`, `min_a`, `D_conflict`.
+#' @return A `data.frame` with one row per block. Default columns:
+#'   `block`, `component`, `nodes` (character), `BF`,
+#'   `ρ²`, `p_univ`, `reading`, `cluster`, `kappa_hat`, and
+#'   either `p_spec` (Gaussian likelihood) or `p_approx` (non-Gaussian).
+#' @seealso [strain_test()], [sb_nodes()]
 #' @exportS3Method base::as.data.frame
 as.data.frame.strain_test <- function(x, ..., component = NULL, flagged = NULL,
                                       cluster = NULL, full = FALSE) {
@@ -625,7 +855,7 @@ as.data.frame.strain_test <- function(x, ..., component = NULL, flagged = NULL,
     component = if (!is.null(tab$component)) tab$component else rep(NA_character_, N),
     nodes     = vapply(x$blocks[seq_len(N)], .compact_range, ""),
     BF        = exp(tab$logBF),
-    rho2      = tab$rho2,
+    "\u03c1\u00b2" = tab$rho2,
     p_univ    = tab$p_univ,
     reading   = tab$reading,
     cluster   = tab$cluster,
@@ -635,7 +865,7 @@ as.data.frame.strain_test <- function(x, ..., component = NULL, flagged = NULL,
   if (full) {
     tech <- c("m", "size", "n_obs_nodes", "rho2_mode", "M",
               "logBF", "logB_minus", "logB_plus", "min_a", "D_conflict")
-    already <- c("block", "component", "rho2", "p_univ", "reading",
+    already <- c("block", "component", "rho2", "\u03c1\u00b2", "p_univ", "reading",
                  "cluster", "kappa_hat", pval_col)
     extra <- setdiff(names(tab), c(already, tech))
     for (nm in c(intersect(tech, names(tab)), extra)) out[[nm]] <- tab[[nm]]
@@ -721,6 +951,15 @@ as.data.frame.strain_test <- function(x, ..., component = NULL, flagged = NULL,
 
 ## ---- print ------------------------------------------------------------------
 
+#' Print a strain_test result
+#'
+#' Shows the header (likelihood, integration points, block source), a
+#' per-component summary table, and each flagged cluster with its best
+#' block's BF and p_univ.
+#'
+#' @param x A `strain_test` object.
+#' @param ... Ignored.
+#' @return `x`, invisibly.
 #' @exportS3Method base::print
 print.strain_test <- function(x, ...) {
   tab <- x$table
@@ -832,6 +1071,15 @@ print.strain_test <- function(x, ...) {
   invisible(x)
 }
 
+#' Summarise a strain_test result
+#'
+#' Prints a one-line reading count, then each flagged cluster with every
+#' flagged block's BF, \eqn{\rho^2}, p_univ, p_spec or p_approx, and
+#' kappa_hat.
+#'
+#' @param object A `strain_test` object.
+#' @param ... Ignored.
+#' @return Invisibly, a named list of data.frames (one per cluster).
 #' @exportS3Method base::summary
 summary.strain_test <- function(object, ...) {
   tab <- object$table

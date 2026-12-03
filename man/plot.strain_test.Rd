@@ -7,28 +7,45 @@
 \method{plot}{strain_test}(x, component = NULL, ...)
 }
 \arguments{
-\item{x}{a \code{strain_test} object.}
+\item{x}{A \code{strain_test} object.}
 
-\item{component}{\code{NULL} (default) draws one strip per assessed component;
-a component name draws a detail panel (posterior on top, BF strip below).}
+\item{component}{Character or \code{NULL}. \code{NULL} (default) draws one strip
+per assessed component (overview). A component name draws a detail
+view: posterior mean on top (if available from the INLA fit) and the
+BF strip below.}
 
-\item{\dots}{passed to strip drawing. \code{xlim} zooms in the user's index units.}
+\item{\dots}{Extra arguments. \code{xlim} (numeric length 2) zooms to a
+range in the component's index units.}
 }
 \value{
-invisibly, a data.frame of what was drawn: component, type
-(ordered / iid / graph), block or node item, lo, hi (NA for node-level
-rows), log10BF, informed, cluster.
+Invisibly, a \code{data.frame} of what was drawn: \code{component},
+\code{type} (ordered/iid/graph), \code{item} (block or node id), \code{lo}, \code{hi}
+(\code{NA} for node-level rows), \code{log10BF}, \code{informed}, \code{cluster}.
 }
 \description{
-Plot a strain_test result
+Draws the diagnostic as \eqn{\log_{10}(BF)} strips along the
+latent field.
 }
 \details{
-\strong{Colours} in every strip: informed blocks or nodes in black; weakly
-informed (\eqn{\rho^2} < \code{rho2_floor}) in grey; flagged clusters shaded in light
-orange (ordered) or coloured points (iid/graph). A dashed line marks the
-BF threshold.
+\strong{Overview mode} (\code{component = NULL}): one horizontal strip per
+component. For ordered components (rw1, ar1, ...) each block is a
+horizontal segment spanning its node range, with height
+\eqn{\log_{10}(BF)}. For iid and graph/spatial components, each node
+is a point at its maximum BF across blocks.
 
-For graph and spatial components (besag, bym, spde, ...) each node is shown
-in index order, which is not spatial. Use \code{\link[=sb_nodes]{sb_nodes()}} for per-node values
-in a user map.
+\strong{Detail mode} (\code{component = "name"}): two panels when INLA posterior
+means are available (top: posterior mean with flagged region; bottom:
+BF strip), one panel otherwise.
+
+\strong{Colours.} Informed blocks/nodes: black. Weakly informed
+(\eqn{\rho^2 <} \code{rho2_floor}): grey. Flagged clusters: orange shading
+(ordered) or coloured points (iid/graph). A dashed horizontal line
+marks the \code{flag_bf} threshold.
+
+Graph and spatial components are shown in index order, which is not
+necessarily spatial. Use \code{\link[=sb_nodes]{sb_nodes()}} for per-node values to map onto
+your own coordinates.
+}
+\seealso{
+\code{\link[=strain_test]{strain_test()}}, \code{\link[=sb_nodes]{sb_nodes()}}
 }

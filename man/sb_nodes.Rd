@@ -2,16 +2,32 @@
 % Please edit documentation in R/diagnose.R
 \name{sb_nodes}
 \alias{sb_nodes}
-\title{Node table from a strain_test result}
+\title{Per-node results from a strain_test}
 \usage{
 sb_nodes(x)
 }
 \arguments{
-\item{x}{a \code{strain_test} object.}
+\item{x}{A \code{strain_test} object.}
 }
 \value{
-a data.frame with one row per covered node.
+A \code{data.frame} with columns:
+\describe{
+\item{\code{node}}{Integer. Latent-field index (1 to \eqn{n}).}
+\item{\code{component}}{Character. Model component this node belongs to
+(e.g. \code{"idx"}), or \code{NA} if unknown.}
+\item{\code{max_BF}}{Numeric. Largest BF over all informed blocks that
+contain this node.}
+\item{\verb{ρ²}}{Numeric. Largest \eqn{\rho^2} over all blocks
+that contain this node.}
+\item{\code{cluster}}{Integer. Cluster id if the node belongs to a
+flagged cluster; \code{NA} otherwise.}
+}
 }
 \description{
-Node table from a strain_test result
+Builds a data.frame with one row per latent node covered by at least
+one block, summarising the diagnostic across all blocks that contain
+the node.
+}
+\seealso{
+\code{\link[=strain_test]{strain_test()}}, \code{\link[=plot.strain_test]{plot.strain_test()}}
 }

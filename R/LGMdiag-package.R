@@ -1,23 +1,29 @@
-#' LGMdiag: refit-free Gaussianity check for latent Gaussian models
+#' LGMdiag: Gaussianity diagnostics for latent Gaussian models
 #'
-#' Checks whether the latent field of a fitted model looks Gaussian,
-#' using only the fitted model. No refits.
+#' Tests whether the latent field of a fitted latent Gaussian model is
+#' Gaussian, block by block, using only the fitted Gaussian approximation.
+#' No refits are needed.
+#'
+#' The main entry point is [strain_test()], which takes a fitted INLA
+#' model and returns per-block Bayes factors, p-values, and cluster
+#' assignments. The workflow is:
 #'
 #' ```
-#' res <- strain_test(fit)       # flags, BF, \eqn{\rho^2}, clusters
-#' print(res); summary(res)      # inspect; sb_nodes(res) for per-node table
-#' L <- sb_lift(fit, res)        # lift matrices for a generic3 refit
+#' res <- strain_test(fit)
+#' print(res); summary(res)
+#' as.data.frame(res)
+#' sb_nodes(res)
+#' plot(res)
 #' ```
 #'
-#' Reading order:
-#' 1. `parts.R`       the fit object
-#' 2. `pivot.R`       block pivot and posterior (a, d)
-#' 3. `inference.R`   calibration, Bayes factor, p-values
-#' 4. `diagnose.R`    batch scoring and reporting
-#' 5. `lift.R`        lift matrices for scale refits
-#' 6. `blocks.R`      automatic blocks from prior correlation
-#' 7. `inla.R`        INLA glue
+#' When a cluster is flagged, [sb_lift()] gives the matrices for a scale
+#' refit with INLA's `model = "generic3"`.
 #'
+#' To build the input object from something other than INLA, use
+#' [sb_fit_parts()].
+#'
+#' @seealso [strain_test()], [sb_nodes()], [sb_lift()], [sb_from_inla()],
+#'   [sb_fit_parts()], [sb_blocks_auto()], [sb_control()]
 #' @import Matrix
 #' @importFrom methods as new
 #' @keywords internal

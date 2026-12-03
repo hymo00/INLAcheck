@@ -2,22 +2,44 @@
 % Please edit documentation in R/inla.R
 \name{sb_from_inla}
 \alias{sb_from_inla}
-\title{Build an sb_parts object from a fitted INLA model}
+\title{Build an sb_parts from an INLA fit}
 \usage{
 sb_from_inla(fit, weights = NULL, mean = c("mean", "improved.mean"))
 }
 \arguments{
-\item{fit}{an \code{INLA::inla()} fit with \code{control.compute = list(config = TRUE)}.}
+\item{fit}{An \code{INLA::inla()} object with stored configurations.}
 
-\item{weights}{optional integration weights, one per configuration. Default:
-proportional to \code{exp(log.posterior)}. If the integration design has
-unequal design weights (e.g. CCD), supply them here.}
+\item{weights}{Numeric vector, one per configuration, or \code{NULL}
+(default: proportional to \code{exp(log.posterior)}).}
 
-\item{mean}{\code{"mean"} (Gaussian approximation; default) or \code{"improved.mean"}.}
+\item{mean}{Character. Which posterior mean to use: \code{"mean"} (Gaussian
+approximation; default) or \code{"improved.mean"} (skewness-corrected).}
 }
 \value{
-an \code{sb_parts} object with \code{contents} (component index ranges).
+An \code{sb_parts} object (a list) with:
+\describe{
+\item{\code{Qprior}}{List of K sparse prior precisions \eqn{Q(\theta_k)}.}
+\item{\code{Qpost}}{List of K sparse posterior precisions
+\eqn{Q(\theta_k) + D_k}.}
+\item{\code{D}}{List of K sparse matrices \eqn{D_k = Q_{post} - Q_{prior}}
+(likelihood curvature).}
+\item{\code{mu}}{List of K posterior means.}
+\item{\code{mu0}}{List of K prior means.}
+\item{\code{w}}{Normalised integration weights.}
+\item{\code{K}}{Number of configurations.}
+\item{\code{n}}{Latent-field dimension.}
+\item{\code{constr}}{Constraint matrix (\eqn{n_c \times n}), or \code{NULL}.}
+\item{\code{likelihood}}{Observation family (e.g. \code{"gaussian"},
+\code{"poisson"}).}
+\item{\code{contents}}{\code{data.frame} with \code{tag}, \code{start}, \code{length} for
+each latent component (random effects, intercept, predictor).}
+}
 }
 \description{
-Build an sb_parts object from a fitted INLA model
+Reads the stored configurations from a fitted INLA model and assembles
+the \code{sb_parts} object that \code{\link[=strain_test]{strain_test()}} and other functions consume.
+The fit must use \code{control.compute = list(config = TRUE)}.
+}
+\seealso{
+\code{\link[=sb_fit_parts]{sb_fit_parts()}}, \code{\link[=strain_test]{strain_test()}}
 }

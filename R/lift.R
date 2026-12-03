@@ -35,21 +35,39 @@
   list(C1 = Matrix::drop0(R - Gt, tol = 1e-12), C2 = Matrix::drop0(Gt, tol = 1e-12))
 }
 
-#' Lift-matrix decomposition for a flagged cluster
+#' Lift matrices for a scale refit
 #'
-#' Given a scale \eqn{s} on the cluster's nodes, the component's prior precision
-#' becomes \eqn{\tau (C_1 + C_2 / s)}, which can be fitted in INLA with
-#' `model = "generic3"`. Only components whose prior has the form
-#' \eqn{\tau R} are supported; others produce an error. See the worked example
-#' in `scratch/example-refit.R`.
+#' Decomposes the component's structure matrix \eqn{R} into two parts so
+#' that the prior precision under a local scale \eqn{s} on the flagged
+#' cluster's nodes is
+#' \deqn{Q(\tau, s) = \tau\bigl[(R - G) + s^{-1}\,G\bigr] = \tau(C_1 + s^{-1} C_2).}
+#' At \eqn{s = 1} this gives back \eqn{\tau R} (the original model).
+#' The user fits the extended model in INLA with `model = "generic3"` and
+#' `Cmatrix = list(C1, C2)`.
 #'
-#' @param fit an `inla` object with `control.compute = list(config = TRUE)`.
-#' @param res a [strain_test()] result with at least one flagged cluster.
-#' @param cluster a cluster id from `res$clusters`. Default: highest-BF
-#'   flagged cluster.
-#' @return a list with `component`, `nodes` (latent-index), `nodes_local`
-#'   (index within the component), `C1` (\eqn{R - G}), `C2` (\eqn{G}),
-#'   and `constr` (the component's constraint rows, or `NULL`).
+#' Only components whose prior has the scale-only form \eqn{\tau R} are
+#' supported (the off-diagonal pattern of \eqn{R} must be the same at
+#' every \eqn{\theta}). The fit must have at least 2 configurations
+#' (not `int.strategy = "eb"`).
+#'
+#' @param fit An `inla` object with
+#'   `control.compute = list(config = TRUE)`.
+#' @param res A [strain_test()] result with at least one flagged cluster.
+#' @param cluster Integer. A cluster id from `res$clusters`. Default:
+#'   the cluster with the highest BF.
+#'
+#' @return A list with:
+#' \describe{
+#'   \item{`component`}{Character. Name of the latent component.}
+#'   \item{`nodes`}{Integer. Latent-field indices of the cluster's nodes.}
+#'   \item{`nodes_local`}{Integer. Indices within the component (1-based).}
+#'   \item{`C1`}{Sparse matrix (\eqn{R - G}). The part at scale 1.}
+#'   \item{`C2`}{Sparse matrix (\eqn{G}). The part at scale \eqn{s^{-1}}.}
+#'   \item{`constr`}{Constraint matrix for the component, or `NULL`.}
+#' }
+#'
+#' @seealso [strain_test()], demo script `demo/04-other-models.R` for a
+#'   worked generic3 refit example.
 #' @export
 sb_lift <- function(fit, res, cluster = NULL) {
   stopifnot(inherits(fit, "inla"), inherits(res, "strain_test"))

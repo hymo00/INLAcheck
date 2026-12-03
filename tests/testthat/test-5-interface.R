@@ -99,7 +99,7 @@ test_that("as.data.frame columns and full mode", {
   pr$contents <- list(tag = "idx", start = 1L, length = n)
   res <- strain_test(pr, test_windows(1:n, 4))
   df <- as.data.frame(res)
-  expected_cols <- c("block", "component", "nodes", "BF", "rho2", "p_univ",
+  expected_cols <- c("block", "component", "nodes", "BF", "ρ²", "p_univ",
                      "reading", "cluster", "kappa_hat", "p_spec")
   expect_equal(names(df), expected_cols)
   expect_true(is.character(df$nodes))
@@ -146,4 +146,37 @@ test_that("as.data.frame columns and full mode", {
   expect_true(any(res2$table$reading == "BF unavailable"))
   expect_false(any(is.na(res2$table$logBF) &
                    res2$table$reading == "no strain (informed)"))
+})
+
+test_that(".fast_gather_si errors on missing entries", {
+  expect_error(LGMdiag:::.fast_gather_si(1:10, c(1L, 0L, 3L), 1, 3),
+               "selected-inverse missing")
+  expect_equal(LGMdiag:::.fast_gather_si(c(2, 4, 6), c(1L, 2L, 3L), 1, 3),
+               matrix(c(2, 4, 6), 1, 3))
+})
+
+test_that(".fast_gather_q treats nomatch as zero", {
+  m <- LGMdiag:::.fast_gather_q(c(10, 20, 30), c(1L, 0L, 3L), 1, 3)
+  expect_equal(as.numeric(m), c(10, 0, 30))
+})
+
+test_that(".same_pattern detects changed sparsity", {
+  G1 <- as(as(ar1(6, 0.5), "generalMatrix"), "CsparseMatrix")
+  bp <- LGMdiag:::.precompute_gather(G1, list(1:3, 4:6), list(1:4, 3:6))
+  expect_true(LGMdiag:::.same_pattern(G1, bp))
+  G2 <- G1; G2[1, 6] <- 0.01
+  G2 <- as(as(G2, "generalMatrix"), "CsparseMatrix")
+  expect_false(LGMdiag:::.same_pattern(G2, bp))
+})
+
+test_that("pattern change triggers recompute in strain_test", {
+  set.seed(94)
+  n <- 20
+  Q1 <- ar1(n, 0.7, 2); Q2 <- ar1(n, 0.3, 1)
+  Qp <- Q1 + Diagonal(n, 1)
+  mu <- as.numeric(solve(Qp, rnorm(n)))
+  pr <- sb_fit_parts(list(Q1, Q2), list(Qp, Qp), list(mu, mu), c(0.5, 0.5),
+                     likelihood = "gaussian")
+  bl <- test_windows(1:n, 4)
+  expect_no_error(strain_test(pr, bl))
 })

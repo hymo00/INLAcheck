@@ -2,15 +2,24 @@
 % Please edit documentation in R/blocks.R
 \name{sb_component_index}
 \alias{sb_component_index}
-\title{Latent indices of one model component}
+\title{Latent indices of a model component}
 \usage{
 sb_component_index(parts, tag)
 }
 \arguments{
-\item{parts}{an \code{sb_parts} object built by \code{\link[=sb_from_inla]{sb_from_inla()}}.}
+\item{parts}{An \code{sb_parts} object with \code{contents} (from
+\code{\link[=sb_from_inla]{sb_from_inla()}} or \code{\link[=sb_fit_parts]{sb_fit_parts()}}).}
 
-\item{tag}{component name as in the INLA formula.}
+\item{tag}{Character. Component name as it appears in the INLA formula
+(e.g. \code{"idx"}, \code{"region"}, \code{"(Intercept)"}).}
+}
+\value{
+An integer vector of latent-field positions.
 }
 \description{
-Latent indices of one model component
+Returns the integer positions in the latent field \eqn{x} that belong
+to the component named \code{tag}.
+}
+\seealso{
+\code{\link[=sb_from_inla]{sb_from_inla()}}, \code{\link[=sb_fit_parts]{sb_fit_parts()}}
 }

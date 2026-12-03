@@ -4,27 +4,33 @@
 \name{LGMdiag-package}
 \alias{LGMdiag}
 \alias{LGMdiag-package}
-\title{LGMdiag: refit-free Gaussianity check for latent Gaussian models}
+\title{LGMdiag: Gaussianity diagnostics for latent Gaussian models}
 \description{
-Checks whether the latent field of a fitted model looks Gaussian,
-using only the fitted model. No refits.
+Tests whether the latent field of a fitted latent Gaussian model is
+Gaussian, block by block, using only the fitted Gaussian approximation.
+No refits are needed.
 }
 \details{
-\if{html}{\out{<div class="sourceCode">}}\preformatted{res <- strain_test(fit)       # flags, BF, \eqn{\rho^2}, clusters
-print(res); summary(res)      # inspect; sb_nodes(res) for per-node table
-L <- sb_lift(fit, res)        # lift matrices for a generic3 refit
+The main entry point is \code{\link[=strain_test]{strain_test()}}, which takes a fitted INLA
+model and returns per-block Bayes factors, p-values, and cluster
+assignments. The workflow is:
+
+\if{html}{\out{<div class="sourceCode">}}\preformatted{res <- strain_test(fit)
+print(res); summary(res)
+as.data.frame(res)
+sb_nodes(res)
+plot(res)
 }\if{html}{\out{</div>}}
 
-Reading order:
-\enumerate{
-\item \code{parts.R}       the fit object
-\item \code{pivot.R}       block pivot and posterior (a, d)
-\item \code{inference.R}   calibration, Bayes factor, p-values
-\item \code{diagnose.R}    batch scoring and reporting
-\item \code{lift.R}        lift matrices for scale refits
-\item \code{blocks.R}      automatic blocks from prior correlation
-\item \code{inla.R}        INLA glue
+When a cluster is flagged, \code{\link[=sb_lift]{sb_lift()}} gives the matrices for a scale
+refit with INLA's \code{model = "generic3"}.
+
+To build the input object from something other than INLA, use
+\code{\link[=sb_fit_parts]{sb_fit_parts()}}.
 }
+\seealso{
+\code{\link[=strain_test]{strain_test()}}, \code{\link[=sb_nodes]{sb_nodes()}}, \code{\link[=sb_lift]{sb_lift()}}, \code{\link[=sb_from_inla]{sb_from_inla()}},
+\code{\link[=sb_fit_parts]{sb_fit_parts()}}, \code{\link[=sb_blocks_auto]{sb_blocks_auto()}}, \code{\link[=sb_control]{sb_control()}}
 }
 \author{
 \strong{Maintainer}: Mohammad Alhyari \email{hiari721@gmail.com}

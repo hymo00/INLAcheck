@@ -4,6 +4,8 @@ Title: Refit-Free Gaussianity Check for Latent Gaussian Models
 Version: 1.0.0
 Authors@R: person("Mohammad", "Alhyari", role = c("aut", "cre"),
                   email = "hiari721@gmail.com")
+Author: Mohammad Alhyari [aut, cre]
+Maintainer: Mohammad Alhyari <hiari721@gmail.com>
 Description: A refit-free, factorization-invariant check of latent Gaussianity
     for models fitted with INLA or any Gaussian approximation. The latent
     field is split into small blocks of correlated nodes, and for each block

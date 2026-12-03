@@ -13,14 +13,37 @@
 ##     because every identity pairs that mean with the precision Q.
 
 
-#' Build an sb_parts object from a fitted INLA model
+#' Build an sb_parts from an INLA fit
 #'
-#' @param fit an `INLA::inla()` fit with `control.compute = list(config = TRUE)`.
-#' @param weights optional integration weights, one per configuration. Default:
-#'   proportional to `exp(log.posterior)`. If the integration design has
-#'   unequal design weights (e.g. CCD), supply them here.
-#' @param mean `"mean"` (Gaussian approximation; default) or `"improved.mean"`.
-#' @return an `sb_parts` object with `contents` (component index ranges).
+#' Reads the stored configurations from a fitted INLA model and assembles
+#' the `sb_parts` object that [strain_test()] and other functions consume.
+#' The fit must use `control.compute = list(config = TRUE)`.
+#'
+#' @param fit An `INLA::inla()` object with stored configurations.
+#' @param weights Numeric vector, one per configuration, or `NULL`
+#'   (default: proportional to `exp(log.posterior)`).
+#' @param mean Character. Which posterior mean to use: `"mean"` (Gaussian
+#'   approximation; default) or `"improved.mean"` (skewness-corrected).
+#'
+#' @return An `sb_parts` object (a list) with:
+#' \describe{
+#'   \item{`Qprior`}{List of K sparse prior precisions \eqn{Q(\theta_k)}.}
+#'   \item{`Qpost`}{List of K sparse posterior precisions
+#'     \eqn{Q(\theta_k) + D_k}.}
+#'   \item{`D`}{List of K sparse matrices \eqn{D_k = Q_{post} - Q_{prior}}
+#'     (likelihood curvature).}
+#'   \item{`mu`}{List of K posterior means.}
+#'   \item{`mu0`}{List of K prior means.}
+#'   \item{`w`}{Normalised integration weights.}
+#'   \item{`K`}{Number of configurations.}
+#'   \item{`n`}{Latent-field dimension.}
+#'   \item{`constr`}{Constraint matrix (\eqn{n_c \times n}), or `NULL`.}
+#'   \item{`likelihood`}{Observation family (e.g. `"gaussian"`,
+#'     `"poisson"`).}
+#'   \item{`contents`}{`data.frame` with `tag`, `start`, `length` for
+#'     each latent component (random effects, intercept, predictor).}
+#' }
+#' @seealso [sb_fit_parts()], [strain_test()]
 #' @export
 sb_from_inla <- function(fit, weights = NULL, mean = c("mean", "improved.mean")) {
   mean <- match.arg(mean)

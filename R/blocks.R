@@ -9,7 +9,7 @@ sb_adjacency <- function(Q) {
   split(Qs@j + 1L, factor(Qs@i + 1L, levels = seq_len(nrow(Q))))
 }
 
-#' Extract Q[V,V] directly from CSC slots, returning a dense m x m matrix.
+#' Extract the V-by-V submatrix of Q from CSC slots, returning a dense m x m matrix.
 #' Q must be a dgCMatrix (general, not symmetric) so all entries are stored.
 #' @noRd
 .extract_QVV <- function(Q, V) {
@@ -115,9 +115,17 @@ sb_validate_blocks <- function(blocks, parts, max_size = 50L) {
 
 ## ---- latent components (needs parts$contents, set by sb_from_inla) -------
 
-#' Latent indices of one model component
-#' @param parts an `sb_parts` object built by [sb_from_inla()].
-#' @param tag component name as in the INLA formula.
+#' Latent indices of a model component
+#'
+#' Returns the integer positions in the latent field \eqn{x} that belong
+#' to the component named `tag`.
+#'
+#' @param parts An `sb_parts` object with `contents` (from
+#'   [sb_from_inla()] or [sb_fit_parts()]).
+#' @param tag Character. Component name as it appears in the INLA formula
+#'   (e.g. `"idx"`, `"region"`, `"(Intercept)"`).
+#' @return An integer vector of latent-field positions.
+#' @seealso [sb_from_inla()], [sb_fit_parts()]
 #' @export
 sb_component_index <- function(parts, tag) {
   ct <- parts$contents
@@ -468,22 +476,70 @@ sb_blocks_lgocv <- function(parts, tag, d_target = 3L, seed = 1L,
             source = source)
 }
 
-#' Automatic LGOCV blocks for every latent component
+#' Build blocks automatically
 #'
-#' Blocks are grown from each seed's most correlated not-yet-used 2-hop
-#' neighbours (prior correlation at the modal theta), accepted when the
-#' block's projected prior precision is positive definite and at least half
-#' its nodes are new (half-overlap rule). Loops over all components in
-#' `parts$contents`, skipping predictors, fixed effects (length 1), and
-#' components too short for `d_target`.
+#' Partitions every latent component into half-overlapping blocks grown
+#' from correlation neighbourhoods. Returns a list of integer vectors
+#' (latent indices), ready for [strain_test()].
 #'
-#' @param parts an `sb_parts` object with `contents`.
-#' @param d_target minimum free directions per block (default 3).
-#' @param source `"prior"` (default) grows blocks from prior correlations;
-#'   `"posterior"` uses marginal posterior correlations from the full model.
-#' @param seed RNG seed for the iid shortcut.
-#' @return a list of integer vectors with attributes `component` (tag per block),
-#'   `centres`, `info`, `theta_source`, `seed`, `source`.
+#' @param parts An `sb_parts` object (from [sb_from_inla()] or
+#'   [sb_fit_parts()]) with `contents`, or an `inla` fit (which is
+#'   converted internally).
+#' @param d_target Integer. Minimum free dimension \eqn{d} per block
+#'   (default 3). The actual block size is \eqn{m = d + r}, where
+#'   \eqn{r} is the rank of the constraint matrix restricted to the block.
+#' @param source Character. Which correlations to use for growing blocks:
+#'   \describe{
+#'     \item{`"prior"` (default)}{Correlations from the prior precision
+#'       \eqn{Q(\hat\theta)}. These depend on the data only through
+#'       \eqn{\hat\theta}.}
+#'     \item{`"posterior"`}{Marginal correlations from the posterior
+#'       precision \eqn{Q(\hat\theta) + D}, where
+#'       \eqn{D = A^\top W A} is the likelihood curvature (the
+#'       observation-precision contribution). This groups nodes the data
+#'       inform jointly; for Gaussian likelihoods with constant noise,
+#'       prior and posterior blocks are nearly identical.}
+#'   }
+#' @param seed Integer. RNG seed for the random partition of iid
+#'   components (default 1).
+#'
+#' @details
+#' The algorithm runs per component. For structured components (rw1,
+#' besag, etc.):
+#' \enumerate{
+#'   \item Candidates: all nodes within 2 hops in the precision's graph.
+#'   \item Rank by absolute correlation (after constraint correction for
+#'     intrinsic models).
+#'   \item Each seed takes the \eqn{m - 1} most correlated unused
+#'     candidates.
+#'   \item Check that the restricted prior precision \eqn{Q_{VV}}
+#'     (projected onto the constraint null-space when needed) is
+#'     positive definite. If not, skip the seed.
+#'   \item Mark half the block's nodes as used (half-overlap stride).
+#' }
+#' Uncovered nodes are merged into a graph-neighbour's block. Nodes
+#' in graph components (islands) with no neighbour in any block are
+#' left unassessed.
+#'
+#' **iid components** are partitioned at random into blocks of size 3.
+#'
+#' **Skipped components**: the INLA predictor, fixed effects (length 1),
+#' and components shorter than `d_target + 1`.
+#'
+#' @return A list of integer vectors (latent indices per block), with
+#'   attributes:
+#' \describe{
+#'   \item{`component`}{Character. Component tag for each block.}
+#'   \item{`info`}{`data.frame` with columns `m` (block size),
+#'     `rank_C` (constraint rank in the block), `d` (free dimension).}
+#'   \item{`source`}{`"prior"` or `"posterior"`.}
+#'   \item{`centres`}{List of seed nodes.}
+#'   \item{`skipped`}{Named character: components not assessed, with
+#'     reason.}
+#'   \item{`unassessed`}{List of latent indices not covered.}
+#' }
+#'
+#' @seealso [strain_test()], [sb_from_inla()]
 #' @export
 sb_blocks_auto <- function(parts, d_target = 3L, source = "prior", seed = 1L) {
   if (inherits(parts, "inla")) parts <- sb_from_inla(parts)

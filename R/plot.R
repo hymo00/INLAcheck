@@ -267,24 +267,42 @@ NULL
 
 #' Plot a strain_test result
 #'
-#' @param x a `strain_test` object.
-#' @param component `NULL` (default) draws one strip per assessed component;
-#'   a component name draws a detail panel (posterior on top, BF strip below).
-#' @param \dots passed to strip drawing. `xlim` zooms in the user's index units.
-#' @return invisibly, a data.frame of what was drawn: component, type
-#'   (ordered / iid / graph), block or node item, lo, hi (NA for node-level
-#'   rows), log10BF, informed, cluster.
+#' Draws the diagnostic as \eqn{\log_{10}(BF)} strips along the
+#' latent field.
+#'
+#' @param x A `strain_test` object.
+#' @param component Character or `NULL`. `NULL` (default) draws one strip
+#'   per assessed component (overview). A component name draws a detail
+#'   view: posterior mean on top (if available from the INLA fit) and the
+#'   BF strip below.
+#' @param \dots Extra arguments. `xlim` (numeric length 2) zooms to a
+#'   range in the component's index units.
 #'
 #' @details
-#' **Colours** in every strip: informed blocks or nodes in black; weakly
-#' informed (\eqn{\rho^2} < `rho2_floor`) in grey; flagged clusters shaded in light
-#' orange (ordered) or coloured points (iid/graph). A dashed line marks the
-#' BF threshold.
+#' **Overview mode** (`component = NULL`): one horizontal strip per
+#' component. For ordered components (rw1, ar1, ...) each block is a
+#' horizontal segment spanning its node range, with height
+#' \eqn{\log_{10}(BF)}. For iid and graph/spatial components, each node
+#' is a point at its maximum BF across blocks.
 #'
-#' For graph and spatial components (besag, bym, spde, ...) each node is shown
-#' in index order, which is not spatial. Use [sb_nodes()] for per-node values
-#' in a user map.
+#' **Detail mode** (`component = "name"`): two panels when INLA posterior
+#' means are available (top: posterior mean with flagged region; bottom:
+#' BF strip), one panel otherwise.
 #'
+#' **Colours.** Informed blocks/nodes: black. Weakly informed
+#' (\eqn{\rho^2 <} `rho2_floor`): grey. Flagged clusters: orange shading
+#' (ordered) or coloured points (iid/graph). A dashed horizontal line
+#' marks the `flag_bf` threshold.
+#'
+#' Graph and spatial components are shown in index order, which is not
+#' necessarily spatial. Use [sb_nodes()] for per-node values to map onto
+#' your own coordinates.
+#'
+#' @return Invisibly, a `data.frame` of what was drawn: `component`,
+#'   `type` (ordered/iid/graph), `item` (block or node id), `lo`, `hi`
+#'   (`NA` for node-level rows), `log10BF`, `informed`, `cluster`.
+#'
+#' @seealso [strain_test()], [sb_nodes()]
 #' @method plot strain_test
 #' @export
 plot.strain_test <- function(x, component = NULL, ...) {
