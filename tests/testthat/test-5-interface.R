@@ -169,6 +169,55 @@ test_that(".same_pattern detects changed sparsity", {
   expect_false(LGMdiag:::.same_pattern(G2, bp))
 })
 
+test_that("two-stage theta integration matches full integration", {
+  set.seed(95)
+  n <- 100
+  Q1 <- ar1(n, 0.7, 2); Q2 <- ar1(n, 0.7, 1.5); Q3 <- ar1(n, 0.7, 2.5)
+  tau_e <- 1
+  x <- backsolve(chol(as.matrix(Q1)), rnorm(n))
+  x[51:54] <- x[51:54] + c(3, -3, 3, -3)
+  y <- x + rnorm(n, sd = 1)
+  Qp1 <- Q1 + Diagonal(n, tau_e)
+  Qp2 <- Q2 + Diagonal(n, tau_e)
+  Qp3 <- Q3 + Diagonal(n, tau_e)
+  mu1 <- as.numeric(solve(Qp1, tau_e * y))
+  mu2 <- as.numeric(solve(Qp2, tau_e * y))
+  mu3 <- as.numeric(solve(Qp3, tau_e * y))
+  bl <- test_windows(1:n, 4)
+
+  ## K=1 (EB): all blocks theta_integrated = TRUE
+  pr1 <- sb_fit_parts(list(Q1), list(Qp1), list(mu1), 1, likelihood = "gaussian")
+  res_eb <- strain_test(pr1, bl)
+  expect_true(all(res_eb$table$theta_integrated))
+
+  ## K=3: screening vs full integration
+  pr3 <- sb_fit_parts(list(Q1, Q2, Q3), list(Qp1, Qp2, Qp3),
+                       list(mu1, mu2, mu3), c(0.5, 0.3, 0.2),
+                       likelihood = "gaussian")
+  res_scr <- strain_test(pr3, bl)
+  res_all <- strain_test(pr3, bl, control = sb_control(screen_bf = 0))
+
+  ## screen_bf = 0 integrates all blocks
+  expect_true(all(res_all$table$theta_integrated))
+
+  ## Candidates' values match full integration
+  cand <- which(res_scr$table$theta_integrated)
+  expect_true(length(cand) > 0 || !any(res_all$table$flagged))
+  if (length(cand)) {
+    expect_equal(res_scr$table$M[cand], res_all$table$M[cand], tolerance = 1e-8)
+    expect_equal(res_scr$table$logBF[cand], res_all$table$logBF[cand], tolerance = 1e-8)
+    expect_equal(res_scr$table$rho2[cand], res_all$table$rho2[cand], tolerance = 1e-8)
+    expect_equal(res_scr$table$p_univ[cand], res_all$table$p_univ[cand], tolerance = 1e-8)
+  }
+
+  ## Flags identical
+  expect_identical(res_scr$table$flagged, res_all$table$flagged)
+
+  ## theta_integrated visible in full data.frame
+  df_full <- as.data.frame(res_scr, full = TRUE)
+  expect_true("theta_integrated" %in% names(df_full))
+})
+
 test_that("pattern change triggers recompute in strain_test", {
   set.seed(94)
   n <- 20

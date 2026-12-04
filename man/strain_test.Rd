@@ -50,8 +50,9 @@ An object of class \code{strain_test}, a list with:
 \describe{
 \item{\code{table}}{\code{data.frame}, one row per block: \code{block}, \code{m} (block
 size), \code{M}, \code{kappa_hat}, \code{rho2}, \code{p_univ}, \code{logBF}, \code{reading},
-\code{flagged}, \code{cluster}, and (Gaussian) \code{p_spec} or (non-Gaussian)
-\code{p_approx}.}
+\code{flagged}, \code{cluster}, \code{theta_integrated} (logical: whether the
+block was scored at every \eqn{\theta} point), and (Gaussian)
+\code{p_spec} or (non-Gaussian) \code{p_approx}.}
 \item{\code{blocks}}{List of integer vectors (latent indices per block).}
 \item{\code{clusters}}{\code{data.frame}, one row per flagged cluster.}
 \item{\code{M_node}}{N x K matrix of \eqn{M} at each \eqn{\theta_k}.}
@@ -127,9 +128,12 @@ blocks; \code{NA} otherwise.}
 }
 
 \strong{Integration over \eqn{\theta}.}
-\eqn{M}, \eqn{\rho^2}, and BF are integrated over \eqn{\theta} with
-the weights \eqn{w_k}. \code{p_spec} / \code{p_approx} are computed at the
-modal \eqn{\hat\theta} for flagged blocks only.
+\eqn{M}, \eqn{\rho^2}, BF, and \code{p_univ} are integrated over
+\eqn{\theta} with the weights \eqn{w_k} for blocks whose modal BF
+exceeds \code{screen_bf} (\eqn{= \mathrm{flag\_bf} / 4} by default);
+other blocks keep their modal-\eqn{\hat\theta} values.
+\code{p_spec} / \code{p_approx} are computed at the modal \eqn{\hat\theta}
+for flagged blocks only.
 
 \strong{Flags and clusters.}
 A block with \eqn{BF \ge} \code{flag_bf} and \eqn{\rho^2 \ge} \code{rho2_floor}
@@ -137,8 +141,11 @@ is flagged ("strain"). A block with \eqn{\rho^2 <} \code{rho2_floor} is
 "weakly informed". Flagged blocks whose node sets overlap or touch
 are grouped into clusters.
 
-\strong{Cost.} Linear in the number of \eqn{\theta} integration points
-\eqn{K}. Use \code{int.strategy = "eb"} (K=1) for a quick screen or
+\strong{Cost.} With CCD integration (\eqn{K > 1}), only blocks whose
+modal BF exceeds \code{screen_bf} are scored at every \eqn{\theta} point;
+the rest keep their single-\eqn{\theta} values, so cost scales with
+the number of candidates rather than the total number of blocks.
+Use \code{int.strategy = "eb"} (K=1) for a quick screen or
 \code{"ccd"} for a full run.
 }
 \examples{

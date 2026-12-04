@@ -154,6 +154,22 @@
   pmin(pmax(p, 0), 1)
 }
 
+## ---- per-block pivot + eigen (shared by stage-2 paths) ---------------------
+
+.pivot_and_eigen <- function(QVV, Psi, gk_V, B_i, tB_i) {
+  QVV_s <- (QVV + t(QVV)) / 2
+  J <- base::crossprod(B_i, QVV_s %*% B_i)
+  J <- (J + t(J)) / 2
+  ev_J <- eigen(J, symmetric = TRUE)
+  lam <- ev_J$values
+  Tv <- if (min(lam) <= 1e-12 * max(lam)) sym_isqrt(J) %*% tB_i
+        else ev_J$vectors %*% (t(ev_J$vectors) / sqrt(lam)) %*% tB_i
+  b_vec <- as.numeric(Tv %*% gk_V)
+  C <- Tv %*% Psi %*% t(Tv); C <- (C + t(C)) / 2
+  ev <- eigen(C, symmetric = TRUE)
+  list(a = 1 - ev$values, d = as.numeric(crossprod(ev$vectors, b_vec)))
+}
+
 #' Control settings for strain_test
 #'
 #' Returns a list of internal settings passed to [strain_test()]
@@ -172,18 +188,25 @@
 #'   stream. Default `1`.
 #' @param chunk Integer. Number of blocks scored in one memory batch.
 #'   Default `5e4`.
+#' @param screen_bf Numeric or `NULL`. Modal-\eqn{\theta} screening
+#'   threshold for two-stage integration. Blocks with
+#'   \eqn{BF(\hat\theta) \ge} `screen_bf` are scored at every
+#'   \eqn{\theta} point; the rest keep their modal values.
+#'   `NULL` (default) uses `flag_bf / 4`. Set to `0` to integrate
+#'   all blocks over \eqn{\theta} (no screening).
 #' @return A named list of class `sb_control`.
 #' @seealso [strain_test()]
 #' @export
 sb_control <- function(pivot = c("auto", "marginal", "conditional"),
                        R_spec = 1e5L, seed = 1L,
-                       chunk = 5e4L) {
+                       chunk = 5e4L, screen_bf = NULL) {
   pivot <- match.arg(pivot)
   stopifnot(is.numeric(R_spec), length(R_spec) == 1L,
             is.null(seed) || (is.numeric(seed) && length(seed) == 1L),
-            is.numeric(chunk), length(chunk) == 1L)
+            is.numeric(chunk), length(chunk) == 1L,
+            is.null(screen_bf) || (is.numeric(screen_bf) && length(screen_bf) == 1L))
   structure(list(pivot = pivot, R_spec = as.integer(R_spec), seed = seed,
-                 chunk = as.integer(chunk)),
+                 chunk = as.integer(chunk), screen_bf = screen_bf),
             class = "sb_control")
 }
 
@@ -272,9 +295,12 @@ sb_control <- function(pivot = c("auto", "marginal", "conditional"),
 #' }
 #'
 #' **Integration over \eqn{\theta}.**
-#' \eqn{M}, \eqn{\rho^2}, and BF are integrated over \eqn{\theta} with
-#' the weights \eqn{w_k}. `p_spec` / `p_approx` are computed at the
-#' modal \eqn{\hat\theta} for flagged blocks only.
+#' \eqn{M}, \eqn{\rho^2}, BF, and `p_univ` are integrated over
+#' \eqn{\theta} with the weights \eqn{w_k} for blocks whose modal BF
+#' exceeds `screen_bf` (\eqn{= \mathrm{flag\_bf} / 4} by default);
+#' other blocks keep their modal-\eqn{\hat\theta} values.
+#' `p_spec` / `p_approx` are computed at the modal \eqn{\hat\theta}
+#' for flagged blocks only.
 #'
 #' **Flags and clusters.**
 #' A block with \eqn{BF \ge} `flag_bf` and \eqn{\rho^2 \ge} `rho2_floor`
@@ -282,16 +308,20 @@ sb_control <- function(pivot = c("auto", "marginal", "conditional"),
 #' "weakly informed". Flagged blocks whose node sets overlap or touch
 #' are grouped into clusters.
 #'
-#' **Cost.** Linear in the number of \eqn{\theta} integration points
-#' \eqn{K}. Use `int.strategy = "eb"` (K=1) for a quick screen or
+#' **Cost.** With CCD integration (\eqn{K > 1}), only blocks whose
+#' modal BF exceeds `screen_bf` are scored at every \eqn{\theta} point;
+#' the rest keep their single-\eqn{\theta} values, so cost scales with
+#' the number of candidates rather than the total number of blocks.
+#' Use `int.strategy = "eb"` (K=1) for a quick screen or
 #' `"ccd"` for a full run.
 #'
 #' @return An object of class `strain_test`, a list with:
 #' \describe{
 #'   \item{`table`}{`data.frame`, one row per block: `block`, `m` (block
 #'     size), `M`, `kappa_hat`, `rho2`, `p_univ`, `logBF`, `reading`,
-#'     `flagged`, `cluster`, and (Gaussian) `p_spec` or (non-Gaussian)
-#'     `p_approx`.}
+#'     `flagged`, `cluster`, `theta_integrated` (logical: whether the
+#'     block was scored at every \eqn{\theta} point), and (Gaussian)
+#'     `p_spec` or (non-Gaussian) `p_approx`.}
 #'   \item{`blocks`}{List of integer vectors (latent indices per block).}
 #'   \item{`clusters`}{`data.frame`, one row per flagged cluster.}
 #'   \item{`M_node`}{N x K matrix of \eqn{M} at each \eqn{\theta_k}.}
@@ -376,7 +406,8 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
       p_univ = numeric(0), logBF = numeric(0),
       bf_ok = logical(0), logB_minus = numeric(0), logB_plus = numeric(0),
       D_conflict = numeric(0), n_obs_nodes = integer(0),
-      reading = character(0), flagged = logical(0), stringsAsFactors = FALSE)
+      reading = character(0), flagged = logical(0),
+      theta_integrated = logical(0), stringsAsFactors = FALSE)
     return(structure(list(table = empty_tab, blocks = blocks, pivot = pivot,
       M_node = matrix(NA_real_, 0, K), w = w, likelihood = parts$likelihood,
       kappa_design = kappa_design, gamma = gamma,
@@ -444,16 +475,11 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
     rm(Qg, Sig)
   }
 
-  ## Per-theta worker: returns per-block scores and (for kmode) eigen-spectra
-  for (k in seq_len(K)) {
-
-    if (k == kmode && has_selinv) {
-      Si <- methods::as(methods::as(Si_cache, "generalMatrix"), "CsparseMatrix")
-    } else {
-      Si_raw <- sb_selinv(parts$Qpost[[k]], Nsets, MF = MN, constr = parts$constr)
-      Si <- if (!is.null(Si_raw)) methods::as(methods::as(Si_raw, "generalMatrix"), "CsparseMatrix")
-            else NULL
-    }
+  ## ---- Stage 1: score every block at the modal theta -------------------------
+  {
+    k <- kmode
+    Si <- if (has_selinv) methods::as(methods::as(Si_cache, "generalMatrix"), "CsparseMatrix")
+          else NULL
 
     gk <- as.numeric(parts$Qprior[[k]] %*% (parts$mu[[k]] - parts$mu0[[k]]))
 
@@ -553,26 +579,191 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
 
         sc <- .score_batch(a_mat, d_mat, gamma)
         global_idx <- ids[in_chunk]
-        Mk[global_idx, k]    <- sc$M
-        rho2k[global_idx, k] <- sc$rho2
-        mina[global_idx, k]  <- sc$min_a
-        lBm[global_idx, k]   <- sc$logB_lo
-        lBp[global_idx, k]   <- sc$logB_hi
+        Mk[global_idx, kmode]    <- sc$M
+        rho2k[global_idx, kmode] <- sc$rho2
+        mina[global_idx, kmode]  <- sc$min_a
+        lBm[global_idx, kmode]   <- sc$logB_lo
+        lBp[global_idx, kmode]   <- sc$logB_hi
 
-        if (k == kmode) {
-          for (gi in seq_along(in_chunk)) {
-            i <- global_idx[gi]
-            a_kmode[[i]] <- a_mat[, gi]
-            M_kmode[i] <- sc$M[gi]
-            if (all(a_mat[, gi] > 1e-12)) D_conflict[i] <- sum(d_mat[, gi]^2 / a_mat[, gi])
-          }
+        for (gi in seq_along(in_chunk)) {
+          i <- global_idx[gi]
+          a_kmode[[i]] <- a_mat[, gi]
+          M_kmode[i] <- sc$M[gi]
+          if (all(a_mat[, gi] > 1e-12)) D_conflict[i] <- sum(d_mat[, gi]^2 / a_mat[, gi])
         }
       }
       rm(a_store, d_store)
     }
     rm(Si)
   }
-  rm(Si_cache, bp_Q, bp_Si)
+  rm(Si_cache)
+
+  ## ---- Stage 2: non-modal theta, candidates only ----------------------------
+  theta_integrated <- rep(TRUE, N)
+
+  if (K > 1L) {
+    screen_bf_val <- control$screen_bf
+    if (is.null(screen_bf_val)) screen_bf_val <- flag_bf / 4
+
+    ## Modal BF per block
+    modal_ok <- is.finite(lBm[, kmode]) & is.finite(lBp[, kmode])
+    modal_logBF <- ifelse(modal_ok, mapply(function(x, y)
+      logsumexp(c(log(gamma / (gamma + 1)) + x, log(1 / (gamma + 1)) + y)),
+      lBm[, kmode], lBp[, kmode]), NA_real_)
+
+    candidates <- if (screen_bf_val == 0) seq_len(N)
+                  else which(modal_ok & exp(modal_logBF) >= screen_bf_val)
+
+    ## Non-candidates keep modal values in every column
+    non_cand <- setdiff(seq_len(N), candidates)
+    theta_integrated[non_cand] <- FALSE
+    if (length(non_cand)) {
+      Mk[non_cand, ]    <- Mk[non_cand, kmode]
+      rho2k[non_cand, ] <- rho2k[non_cand, kmode]
+      lBm[non_cand, ]   <- lBm[non_cand, kmode]
+      lBp[non_cand, ]   <- lBp[non_cand, kmode]
+      mina[non_cand, ]  <- mina[non_cand, kmode]
+    }
+
+    if (length(candidates)) {
+      cand_blocks <- blocks[candidates]
+      cand_Nsets  <- Nsets[candidates]
+      cand_B      <- B_list[candidates]
+      cand_tB     <- tB_list[candidates]
+      cand_dims   <- dims[candidates]
+      n_cand      <- length(candidates)
+      total_V     <- sum(lengths(cand_blocks))
+      use_solve   <- total_V < 0.03 * n || !has_selinv
+
+      cand_unique_dims <- sort(unique(cand_dims))
+      cand_dim_groups <- lapply(cand_unique_dims, function(d) which(cand_dims == d))
+      names(cand_dim_groups) <- as.character(cand_unique_dims)
+
+      for (k in seq_len(K)) {
+        if (k == kmode) next
+        gk <- as.numeric(parts$Qprior[[k]] %*% (parts$mu[[k]] - parts$mu0[[k]]))
+
+        if (use_solve) {
+          ## -- Batched Cholesky-solve path --
+          chol_k <- Matrix::Cholesky(parts$Qpost[[k]], LDL = FALSE, super = NA)
+          SAt_k <- NULL; ASAt_inv_k <- NULL
+          if (!is.null(parts$constr)) {
+            SAt_k <- as.matrix(Matrix::solve(chol_k, t(parts$constr)))
+            ASAt_inv_k <- solve(parts$constr %*% SAt_k)
+          }
+
+          solve_chunk <- 50L
+          for (cstart in seq(1L, n_cand, by = solve_chunk)) {
+            cids <- cstart:min(n_cand, cstart + solve_chunk - 1L)
+            V_all <- unlist(cand_blocks[cids])
+            RHS <- parts$Qprior[[k]][, V_all, drop = FALSE]
+            X_full <- as.matrix(Matrix::solve(chol_k, RHS))
+            if (!is.null(parts$constr))
+              X_full <- X_full - SAt_k %*% (ASAt_inv_k %*% (parts$constr %*% X_full))
+
+            col_offset <- 0L
+            a_store <- vector("list", length(cids))
+            d_store <- vector("list", length(cids))
+            for (jj in seq_along(cids)) {
+              ci <- cids[jj]; V <- cand_blocks[[ci]]; nv <- length(V)
+              Ns <- cand_Nsets[[ci]]
+              X_NV <- X_full[Ns, col_offset + seq_len(nv), drop = FALSE]
+              QVN <- as.matrix(parts$Qprior[[k]][V, Ns, drop = FALSE])
+              Psi <- QVN %*% X_NV; Psi <- (Psi + t(Psi)) / 2
+              QVV <- as.matrix(parts$Qprior[[k]][V, V, drop = FALSE])
+              ad <- .pivot_and_eigen(QVV, Psi, gk[V], cand_B[[ci]], cand_tB[[ci]])
+              a_store[[jj]] <- ad$a; d_store[[jj]] <- ad$d
+              col_offset <- col_offset + nv
+            }
+
+            for (d_str in names(cand_dim_groups)) {
+              d_val <- as.integer(d_str)
+              in_chunk <- which(cids %in% cand_dim_groups[[d_str]])
+              if (!length(in_chunk)) next
+              Ng <- length(in_chunk)
+              a_mat <- matrix(NA_real_, d_val, Ng)
+              d_mat <- matrix(NA_real_, d_val, Ng)
+              for (gi in seq_along(in_chunk)) {
+                a_mat[, gi] <- a_store[[in_chunk[gi]]]
+                d_mat[, gi] <- d_store[[in_chunk[gi]]]
+              }
+              sc <- .score_batch(a_mat, d_mat, gamma)
+              global_idx <- candidates[cids[in_chunk]]
+              Mk[global_idx, k]    <- sc$M
+              rho2k[global_idx, k] <- sc$rho2
+              mina[global_idx, k]  <- sc$min_a
+              lBm[global_idx, k]   <- sc$logB_lo
+              lBp[global_idx, k]   <- sc$logB_hi
+            }
+            rm(a_store, d_store, X_full)
+          }
+        } else {
+          ## -- Selected-inverse path for candidates --
+          cand_MV <- Matrix::sparseMatrix(
+            i = unlist(cand_blocks), j = rep(seq_len(n_cand), lengths(cand_blocks)),
+            x = 1, dims = c(n, n_cand))
+          cand_Qk_abs <- methods::as(abs(methods::as(parts$Qprior[[k]], "generalMatrix")),
+                                     "CsparseMatrix")
+          cand_MN_k <- methods::as((cand_Qk_abs %*% cand_MV) != 0 | cand_MV != 0,
+                                   "CsparseMatrix")
+          cand_Nsets_k <- lapply(seq_len(n_cand), function(bi) {
+            p1 <- cand_MN_k@p[bi] + 1L; p2 <- cand_MN_k@p[bi + 1L]
+            if (p1 > p2) integer(0) else cand_MN_k@i[p1:p2] + 1L
+          })
+
+          Si_raw <- sb_selinv(parts$Qpost[[k]], cand_Nsets_k, MF = cand_MN_k,
+                              constr = parts$constr)
+          Si <- methods::as(methods::as(Si_raw, "generalMatrix"), "CsparseMatrix")
+          Qg_k <- methods::as(methods::as(parts$Qprior[[k]], "generalMatrix"),
+                              "CsparseMatrix")
+          bp_Q_cand <- .precompute_gather(Qg_k, cand_blocks, cand_Nsets_k)
+          bp_Si_cand <- .precompute_gather(Si, cand_blocks, cand_Nsets_k)
+          Qx_k <- Qg_k@x; Six_k <- Si@x
+
+          chunk <- control$chunk
+          for (cstart in seq(1L, n_cand, by = chunk)) {
+            cids <- cstart:min(n_cand, cstart + chunk - 1L)
+            a_store <- vector("list", length(cids))
+            d_store <- vector("list", length(cids))
+            for (jj in seq_along(cids)) {
+              ci <- cids[jj]; V <- cand_blocks[[ci]]
+              QVV <- .fast_gather_q(Qx_k, bp_Q_cand$qvv_pos[[ci]],
+                                    bp_Q_cand$qvv_dim[ci], bp_Q_cand$qvv_dim[ci])
+              QNV <- .fast_gather_q(Qx_k, bp_Q_cand$qnv_pos[[ci]],
+                                    bp_Q_cand$qnv_nr[ci], bp_Q_cand$qnv_nc[ci])
+              SiNN <- .fast_gather_si(Six_k, bp_Si_cand$snn_pos[[ci]],
+                                      bp_Si_cand$snn_dim[ci], bp_Si_cand$snn_dim[ci])
+              Psi <- base::crossprod(QNV, SiNN %*% QNV); Psi <- (Psi + t(Psi)) / 2
+              ad <- .pivot_and_eigen(QVV, Psi, gk[V], cand_B[[ci]], cand_tB[[ci]])
+              a_store[[jj]] <- ad$a; d_store[[jj]] <- ad$d
+            }
+            for (d_str in names(cand_dim_groups)) {
+              d_val <- as.integer(d_str)
+              in_chunk <- which(cids %in% cand_dim_groups[[d_str]])
+              if (!length(in_chunk)) next
+              Ng <- length(in_chunk)
+              a_mat <- matrix(NA_real_, d_val, Ng)
+              d_mat <- matrix(NA_real_, d_val, Ng)
+              for (gi in seq_along(in_chunk)) {
+                a_mat[, gi] <- a_store[[in_chunk[gi]]]
+                d_mat[, gi] <- d_store[[in_chunk[gi]]]
+              }
+              sc <- .score_batch(a_mat, d_mat, gamma)
+              global_idx <- candidates[cids[in_chunk]]
+              Mk[global_idx, k]    <- sc$M
+              rho2k[global_idx, k] <- sc$rho2
+              mina[global_idx, k]  <- sc$min_a
+              lBm[global_idx, k]   <- sc$logB_lo
+              lBp[global_idx, k]   <- sc$logB_hi
+            }
+            rm(a_store, d_store)
+          }
+          rm(Si, bp_Q_cand, bp_Si_cand)
+        }
+      }
+    }
+  }
+  rm(bp_Q, bp_Si)
 
   ## integrate over hyperparameter nodes; BF unavailable if any node fails
   Mbar <- as.numeric(Mk %*% w)
@@ -615,6 +806,7 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
     D_conflict = D_conflict, n_obs_nodes = n_obs_nodes,
     reading = reading, flagged = flagged,
     stringsAsFactors = FALSE)
+  tab$theta_integrated <- theta_integrated
   if (!is.null(block_component)) tab$component <- block_component
   if (spec) tab$p_spec <- p_pval_mode else tab$p_approx <- p_pval_mode
 
@@ -864,7 +1056,8 @@ as.data.frame.strain_test <- function(x, ..., component = NULL, flagged = NULL,
   out[[pval_col]] <- pval_vals
   if (full) {
     tech <- c("m", "size", "n_obs_nodes", "rho2_mode", "M",
-              "logBF", "logB_minus", "logB_plus", "min_a", "D_conflict")
+              "logBF", "logB_minus", "logB_plus", "min_a", "D_conflict",
+              "theta_integrated")
     already <- c("block", "component", "rho2", "\u03c1\u00b2", "p_univ", "reading",
                  "cluster", "kappa_hat", pval_col)
     extra <- setdiff(names(tab), c(already, tech))

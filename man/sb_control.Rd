@@ -8,7 +8,8 @@ sb_control(
   pivot = c("auto", "marginal", "conditional"),
   R_spec = 100000L,
   seed = 1L,
-  chunk = 50000L
+  chunk = 50000L,
+  screen_bf = NULL
 )
 }
 \arguments{
@@ -28,6 +29,13 @@ stream. Default \code{1}.}
 
 \item{chunk}{Integer. Number of blocks scored in one memory batch.
 Default \code{5e4}.}
+
+\item{screen_bf}{Numeric or \code{NULL}. Modal-\eqn{\theta} screening
+threshold for two-stage integration. Blocks with
+\eqn{BF(\hat\theta) \ge} \code{screen_bf} are scored at every
+\eqn{\theta} point; the rest keep their modal values.
+\code{NULL} (default) uses \code{flag_bf / 4}. Set to \code{0} to integrate
+all blocks over \eqn{\theta} (no screening).}
 }
 \value{
 A named list of class \code{sb_control}.
