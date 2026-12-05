@@ -1,4 +1,4 @@
-Package: LGMdiag
+Package: INLAcheck
 Type: Package
 Title: Refit-Free Gaussianity Check for Latent Gaussian Models
 Version: 1.0.0

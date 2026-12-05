@@ -13,7 +13,7 @@ test_that("marginal pivot is chi2_m and conditional pivot chi2_d", {
   set.seed(43)
   n <- 40; Q <- rw1(n, 3); A <- matrix(1, 1, n)
   pr <- gauss_parts(Q, cumsum(rnorm(n)) + rnorm(n), 1, constr = A)
-  res <- strain_test(pr, test_windows(1:n, 4))
+  res <- inla.check(pr, test_windows(1:n, 4))
   expect_equal(res$pivot, "conditional")
   expect_true(all(res$table$m == 3L))
   ## Conditional pivot: identity covariance, independent of exterior
@@ -29,9 +29,9 @@ test_that("marginal pivot is chi2_m and conditional pivot chi2_d", {
   expect_lt(max(abs(cr$b - as.numeric(t(F) %*% e$mu))), 1e-8)
   expect_lt(max(abs(cr$C - t(F) %*% e$Sp %*% F)), 1e-8)
   ## Marginal pivot refused for non-identifying constraints
-  pr2 <- sb_fit_parts(list(ar1(10)), list(ar1(10) + Diagonal(10)), list(numeric(10)), 1,
+  pr2 <- inla.check.parts.manual(list(ar1(10)), list(ar1(10) + Diagonal(10)), list(numeric(10)), 1,
                       constr = matrix(1, 1, 10))
-  expect_error(strain_test(pr2, list(3:5), control = sb_control(pivot = "marginal")), "identifying")
+  expect_error(inla.check(pr2, list(3:5), control = inla.check.control(pivot = "marginal")), "identifying")
 })
 
 test_that("closed-form M against Monte Carlo", {

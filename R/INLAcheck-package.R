@@ -1,29 +1,29 @@
-#' LGMdiag: Gaussianity diagnostics for latent Gaussian models
+#' INLAcheck: Gaussianity diagnostics for latent Gaussian models
 #'
 #' Tests whether the latent field of a fitted latent Gaussian model is
 #' Gaussian, block by block, using only the fitted Gaussian approximation.
 #' No refits are needed.
 #'
-#' The main entry point is [strain_test()], which takes a fitted INLA
+#' The main entry point is [inla.check()], which takes a fitted INLA
 #' model and returns per-block Bayes factors, p-values, and cluster
 #' assignments. The workflow is:
 #'
 #' ```
-#' res <- strain_test(fit)
+#' res <- inla.check(fit)
 #' print(res); summary(res)
 #' as.data.frame(res)
-#' sb_nodes(res)
+#' inla.check.nodes(res)
 #' plot(res)
 #' ```
 #'
-#' When a cluster is flagged, [sb_lift()] gives the matrices for a scale
+#' When a cluster is flagged, [inla.check.lift()] gives the matrices for a scale
 #' refit with INLA's `model = "generic3"`.
 #'
 #' To build the input object from something other than INLA, use
-#' [sb_fit_parts()].
+#' [inla.check.parts.manual()].
 #'
-#' @seealso [strain_test()], [sb_nodes()], [sb_lift()], [sb_from_inla()],
-#'   [sb_fit_parts()], [sb_blocks_auto()], [sb_control()]
+#' @seealso [inla.check()], [inla.check.nodes()], [inla.check.lift()], [inla.check.parts()],
+#'   [inla.check.parts.manual()], [inla.check.blocks()], [inla.check.control()]
 #' @import Matrix
 #' @importFrom methods as new
 #' @keywords internal

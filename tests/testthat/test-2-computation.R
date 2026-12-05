@@ -21,7 +21,7 @@ test_that("identity path against solve path, with and without constraints", {
   tau_e <- runif(n, 0.5, 3); tau_e[sample(n, 8)] <- 0
   Qp <- Q + Diagonal(n, tau_e)
   mu <- as.numeric(solve(Qp, rnorm(n) * sqrt(tau_e)))
-  pr2 <- sb_fit_parts(list(Q), list(Qp), list(mu), 1, likelihood = "gaussian")
+  pr2 <- inla.check.parts.manual(list(Q), list(Qp), list(mu), 1, likelihood = "gaussian")
   Si2 <- as(solve(as.matrix(Qp)), "CsparseMatrix")
   for (i in seq_along(bl)) {
     V <- bl[[i]]
@@ -44,18 +44,18 @@ test_that("identity path against solve path, with and without constraints", {
     expect_lt(max(abs(cr_sq$C - cr_id$C)), 1e-10)
     expect_lt(max(abs(cr_sq$a - cr_id$a)), 1e-10)
   }
-  ## Full strain_test tables match (identity via dense Sigma as selinv)
+  ## Full inla.check tables match (identity via dense Sigma as selinv)
   set.seed(63)
   tab_sq <- local({
-    local_mocked_bindings(sb_selinv = function(...) NULL, .package = "LGMdiag")
-    strain_test(pr, bl)$table
+    local_mocked_bindings(sb_selinv = function(...) NULL, .package = "INLAcheck")
+    inla.check(pr, bl)$table
   })
   tab_id <- local({
     local_mocked_bindings(
       sb_selinv = function(P, Fsets, MF = NULL, constr = NULL)
         as(solve(as.matrix(P)), "CsparseMatrix"),
-      .package = "LGMdiag")
-    strain_test(pr, bl)$table
+      .package = "INLAcheck")
+    inla.check(pr, bl)$table
   })
   expect_lt(max(abs(tab_sq$M - tab_id$M)), 1e-10)
   expect_lt(max(abs(tab_sq$logBF - tab_id$logBF), na.rm = TRUE), 1e-10)
@@ -68,7 +68,7 @@ test_that("identity path against solve path, with and without constraints", {
   tau_mc <- c(runif(n1, 0.5, 2), runif(n2, 0.5, 2))
   Qp_mc <- Q_mc + Diagonal(n_mc, tau_mc)
   mu_mc <- as.numeric(solve(Qp_mc, rnorm(n_mc)))
-  pr_mc <- sb_fit_parts(list(Q_mc), list(Qp_mc), list(mu_mc), 1, likelihood = "gaussian")
+  pr_mc <- inla.check.parts.manual(list(Q_mc), list(Qp_mc), list(mu_mc), 1, likelihood = "gaussian")
   bl_mc <- c(test_windows(1:n1, 3), test_windows(n1 + 1:n2, 3))
   Sig_mc <- solve(as.matrix(Qp_mc))
   for (i in seq_along(bl_mc)) {
@@ -102,8 +102,8 @@ test_that("chunking invariance", {
   y <- backsolve(chol(as.matrix(Q)), rnorm(n)) + rnorm(n)
   pr <- gauss_parts(Q, y, 1)
   bl <- test_windows(1:n, 4, step = 2)
-  res_big   <- strain_test(pr, bl, control = sb_control(chunk = 1e9L))
-  res_small <- strain_test(pr, bl, control = sb_control(chunk = 7L))
+  res_big   <- inla.check(pr, bl, control = inla.check.control(chunk = 1e9L))
+  res_small <- inla.check(pr, bl, control = inla.check.control(chunk = 7L))
   expect_lt(max(abs(res_big$table$M - res_small$table$M)), 1e-12)
   expect_lt(max(abs(res_big$table$logBF - res_small$table$logBF), na.rm = TRUE), 1e-12)
   expect_lt(max(abs(res_big$table$rho2 - res_small$table$rho2)), 1e-12)
@@ -115,7 +115,7 @@ test_that("unobserved blocks give rho2 ~ 0 and paths agree on C", {
   Qp <- Q + Diagonal(n, 0)
   Qp[1:5, 1:5] <- Qp[1:5, 1:5] + Diagonal(5, 2)
   mu <- as.numeric(solve(Qp, rep(0.1, n)))
-  pr <- sb_fit_parts(list(Q), list(Qp), list(mu), 1)
+  pr <- inla.check.parts.manual(list(Q), list(Qp), list(mu), 1)
   V_unobs <- 15:18
   expect_true(all(Matrix::diag(pr$D[[1]])[V_unobs] == 0))
   ## Identity path
@@ -149,13 +149,13 @@ test_that("triplet gather correctness", {
   mu <- as.numeric(solve(Qp, rnorm(n2)))
   Qp_noisy <- Qp; Qp_noisy@x <- Qp_noisy@x + rnorm(length(Qp_noisy@x)) * 1e-17
   Qp_noisy <- forceSymmetric(Qp_noisy)
-  pr <- sb_fit_parts(list(ar1(n2, 0.7, 2)), list(Qp_noisy), list(mu), 1)
+  pr <- inla.check.parts.manual(list(ar1(n2, 0.7, 2)), list(Qp_noisy), list(mu), 1)
   expect_equal(oracle_Fset(pr$D[[1]], 5:8), sort(5:8))
 })
 
 test_that("D = 0 when Qprior == Qpost", {
   n <- 10; Q <- ar1(n, 0.7)
-  pr <- sb_fit_parts(list(Q), list(Q), list(numeric(n)), 1)
+  pr <- inla.check.parts.manual(list(Q), list(Q), list(numeric(n)), 1)
   expect_equal(length(pr$D[[1]]@x), 0L)
 })
 
@@ -183,7 +183,7 @@ test_that(".score_batch matches per-node oracles", {
     cr <- sb_block_core(pr, V)
     a_mat <- matrix(cr$a, ncol = 1)
     d_mat <- matrix(cr$d, ncol = 1)
-    sc <- LGMdiag:::.score_batch(a_mat, d_mat, gamma)
+    sc <- INLAcheck:::.score_batch(a_mat, d_mat, gamma)
     expect_lt(abs(sc$M - sb_M_node(cr$a, cr$d)), 1e-10)
     expect_lt(abs(sc$rho2 - sb_rho2(cr$a)), 1e-10)
     bf_node <- sb_logbf_node(cr$a, cr$d, gamma)

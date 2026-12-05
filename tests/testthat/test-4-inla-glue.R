@@ -17,7 +17,7 @@ mock_fit <- function(Q, Qpost, mu, constr = NULL, triangle = c("full", "lower", 
 test_that("triangle mirroring", {
   Q <- ar1(10); Qp <- Q + Diagonal(10, 2)
   for (tri in c("full", "lower", "upper")) {
-    pr <- sb_from_inla(mock_fit(Q, Qp, numeric(10), triangle = tri))
+    pr <- inla.check.parts(mock_fit(Q, Qp, numeric(10), triangle = tri))
     expect_lt(max(abs(as.matrix(pr$Qprior[[1]]) - as.matrix(Q))), 1e-14)
     expect_lt(max(abs(as.matrix(pr$Qpost[[1]]) - as.matrix(Qp))), 1e-14)
   }
@@ -29,35 +29,35 @@ test_that("three-tier constraint check", {
   A <- rbind(rep(1, n), c(rep(1, 6), rep(-1, 6)))
   y <- rnorm(n); S <- solve(as.matrix(Qp)); mu <- as.numeric(S %*% y)
   mu <- as.numeric(mu - S %*% t(A) %*% solve(A %*% S %*% t(A), A %*% mu))
-  pr <- sb_from_inla(mock_fit(Q, Qp, mu, constr = A))
+  pr <- inla.check.parts(mock_fit(Q, Qp, mu, constr = A))
   expect_equal(pr$constr, A)
   ## Identifying constraint: Q A' = 0, mean kriging-corrected
   A1 <- matrix(1, 1, n); mu_u <- as.numeric(S %*% y)
-  pr <- sb_from_inla(mock_fit(Q, Qp, mu_u, constr = A1))
+  pr <- inla.check.parts(mock_fit(Q, Qp, mu_u, constr = A1))
   expect_lt(abs(sum(pr$mu[[1]])), 1e-10)
   expect_match(pr$inla_notes, "kriging-corrected")
   ## Non-identifying + bad mean: error
-  expect_error(sb_from_inla(mock_fit(ar1(n), ar1(n) + Diagonal(n), rnorm(n), constr = A)),
+  expect_error(inla.check.parts(mock_fit(ar1(n), ar1(n) + Diagonal(n), rnorm(n), constr = A)),
                "do not satisfy")
   ## Near-satisfying: warning, not error
   mu_ok <- as.numeric(S %*% y)
   mu_ok <- mu_ok - S %*% t(A) %*% solve(A %*% S %*% t(A), A %*% mu_ok)
   mu_nudge <- as.numeric(mu_ok + 1e-5 * max(abs(mu_ok)))
-  expect_warning(sb_from_inla(mock_fit(ar1(n), ar1(n) + Diagonal(n), mu_nudge, constr = A)),
+  expect_warning(inla.check.parts(mock_fit(ar1(n), ar1(n) + Diagonal(n), mu_nudge, constr = A)),
                  "rounding violation")
 })
 
 test_that("default weights", {
   Q <- ar1(8); fit <- mock_fit(Q, Q + Diagonal(8), numeric(8), K = 3L)
-  expect_equal(sb_from_inla(fit)$w, exp(-(1:3)) / sum(exp(-(1:3))))
-  expect_equal(sb_from_inla(fit, weights = c(1, 2, 1))$w, c(.25, .5, .25))
+  expect_equal(inla.check.parts(fit)$w, exp(-(1:3)) / sum(exp(-(1:3))))
+  expect_equal(inla.check.parts(fit, weights = c(1, 2, 1))$w, c(.25, .5, .25))
 })
 
 test_that("contents alignment", {
   Q <- ar1(10)
   ct <- list(tag = c("Predictor", "f1", "f2"), start = c(1L, 21L, 26L), length = c(20L, 5L, 5L))
-  pr <- sb_from_inla(mock_fit(Q, Q + Diagonal(10), numeric(10), contents = ct))
-  expect_equal(sb_component_index(pr, "f2"), 6:10)
-  expect_false(LGMdiag:::sb_validate_blocks(list(4:7), pr)$ok)
-  expect_true(LGMdiag:::sb_validate_blocks(list(2:4), pr)$ok)
+  pr <- inla.check.parts(mock_fit(Q, Q + Diagonal(10), numeric(10), contents = ct))
+  expect_equal(inla.check.index(pr, "f2"), 6:10)
+  expect_false(INLAcheck:::sb_validate_blocks(list(4:7), pr)$ok)
+  expect_true(INLAcheck:::sb_validate_blocks(list(2:4), pr)$ok)
 })

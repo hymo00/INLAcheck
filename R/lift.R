@@ -1,4 +1,4 @@
-## lift.R -- sb_lift(): lift-matrix decomposition for a flagged cluster.
+## lift.R -- inla.check.lift(): lift-matrix decomposition for a flagged cluster.
 ##
 ## Q(tau, s) = tau [ (R - G) + s^{-1} G ]
 ## G is the conditional pivot's contribution; at s = 1, Q = tau R (no change).
@@ -28,7 +28,7 @@
   Matrix::forceSymmetric(R1)
 }
 
-.sb_lift_matrices <- function(R, V, constr = NULL) {
+.inla.check.lift_matrices <- function(R, V, constr = NULL) {
   T <- sb_pivot_map(R[V, V, drop = FALSE], V, constr, "conditional")$T
   RcV <- R[, V, drop = FALSE]
   Gt <- Matrix::forceSymmetric(methods::as(RcV %*% crossprod(T) %*% Matrix::t(RcV), "CsparseMatrix"))
@@ -52,7 +52,7 @@
 #'
 #' @param fit An `inla` object with
 #'   `control.compute = list(config = TRUE)`.
-#' @param res A [strain_test()] result with at least one flagged cluster.
+#' @param res A [inla.check()] result with at least one flagged cluster.
 #' @param cluster Integer. A cluster id from `res$clusters`. Default:
 #'   the cluster with the highest BF.
 #'
@@ -66,14 +66,14 @@
 #'   \item{`constr`}{Constraint matrix for the component, or `NULL`.}
 #' }
 #'
-#' @seealso [strain_test()], demo script `demo/04-other-models.R` for a
+#' @seealso [inla.check()], demo script `demo/04-other-models.R` for a
 #'   worked generic3 refit example.
 #' @export
-sb_lift <- function(fit, res, cluster = NULL) {
-  stopifnot(inherits(fit, "inla"), inherits(res, "strain_test"))
+inla.check.lift <- function(fit, res, cluster = NULL) {
+  stopifnot(inherits(fit, "inla"), inherits(res, "inla.check"))
   if (is.null(fit$misc$configs))
     stop("refit with control.compute = list(config = TRUE)", call. = FALSE)
-  parts <- sb_from_inla(fit)
+  parts <- inla.check.parts(fit)
   cl <- res$clusters
   if (!nrow(cl)) stop("no flagged clusters", call. = FALSE)
 
@@ -99,7 +99,7 @@ sb_lift <- function(fit, res, cluster = NULL) {
     if (any(keep)) constr <- Ac[keep, , drop = FALSE]
   }
 
-  lm <- .sb_lift_matrices(R, V_local, constr)
+  lm <- .inla.check.lift_matrices(R, V_local, constr)
   list(component = ctag, nodes = V, nodes_local = V_local,
        C1 = lm$C1, C2 = lm$C2, constr = constr)
 }

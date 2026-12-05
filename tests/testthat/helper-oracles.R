@@ -37,13 +37,13 @@ gauss_parts <- function(Q, y, tau_e, constr = NULL) {
     S <- solve(as.matrix(Qp)); A <- constr
     mu <- as.numeric(mu - S %*% t(A) %*% solve(A %*% S %*% t(A), A %*% mu))
   }
-  sb_fit_parts(list(Q), list(Qp), list(mu), 1, constr = constr, likelihood = "gaussian")
+  inla.check.parts.manual(list(Q), list(Qp), list(mu), 1, constr = constr, likelihood = "gaussian")
 }
 
 ## A parts object only used for its prior (block validation).
 prior_parts <- function(Q, constr = NULL) {
   n <- nrow(Q); mu <- numeric(n)
-  sb_fit_parts(list(Q), list(Q + Diagonal(n, 1)), list(mu), 1, constr = constr)
+  inla.check.parts.manual(list(Q), list(Q + Diagonal(n, 1)), list(mu), 1, constr = constr)
 }
 
 ## M from (b, A) by raw Gaussian moments of Q = ||X||^2 (loses digits for large m).
@@ -135,7 +135,7 @@ setup_rw1c <- function() {
   mu <- as.numeric(Sp %*% (te * y))
   list(n = n, Q = Q, Qd = as.matrix(Q), Acon = Acon, E = E, te = te, y = y, Sp = Sp, mu = mu,
        Sd = E %*% solve(crossprod(E, as.matrix(Q) %*% E)) %*% t(E),
-       pr = sb_fit_parts(list(Q), list(Q + Diagonal(n, te)), list(mu), 1,
+       pr = inla.check.parts.manual(list(Q), list(Q + Diagonal(n, te)), list(mu), 1,
                          constr = Acon, likelihood = "gaussian"))
 }
 

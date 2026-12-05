@@ -113,7 +113,7 @@ sb_validate_blocks <- function(blocks, parts, max_size = 50L) {
   list(ok = !length(problems), problems = problems, notes = notes)
 }
 
-## ---- latent components (needs parts$contents, set by sb_from_inla) -------
+## ---- latent components (needs parts$contents, set by inla.check.parts) -------
 
 #' Latent indices of a model component
 #'
@@ -121,13 +121,13 @@ sb_validate_blocks <- function(blocks, parts, max_size = 50L) {
 #' to the component named `tag`.
 #'
 #' @param parts An `sb_parts` object with `contents` (from
-#'   [sb_from_inla()] or [sb_fit_parts()]).
+#'   [inla.check.parts()] or [inla.check.parts.manual()]).
 #' @param tag Character. Component name as it appears in the INLA formula
 #'   (e.g. `"idx"`, `"region"`, `"(Intercept)"`).
 #' @return An integer vector of latent-field positions.
-#' @seealso [sb_from_inla()], [sb_fit_parts()]
+#' @seealso [inla.check.parts()], [inla.check.parts.manual()]
 #' @export
-sb_component_index <- function(parts, tag) {
+inla.check.index <- function(parts, tag) {
   ct <- parts$contents
   if (is.null(ct)) stop("this sb_parts object carries no component information", call. = FALSE)
   i <- match(tag, ct$tag)
@@ -211,7 +211,7 @@ sb_iid_partition <- function(idx, seed) {
 #' @noRd
 sb_blocks_lgocv <- function(parts, tag, d_target = 3L, seed = 1L,
                             source = "prior") {
-  idx <- sb_component_index(parts, tag)
+  idx <- inla.check.index(parts, tag)
   n_comp <- length(idx)
   Q_comp <- sb_lgocv_Q(parts, idx)
   Q_off <- Q_comp; Matrix::diag(Q_off) <- 0
@@ -480,10 +480,10 @@ sb_blocks_lgocv <- function(parts, tag, d_target = 3L, seed = 1L,
 #'
 #' Partitions every latent component into half-overlapping blocks grown
 #' from correlation neighbourhoods. Returns a list of integer vectors
-#' (latent indices), ready for [strain_test()].
+#' (latent indices), ready for [inla.check()].
 #'
-#' @param parts An `sb_parts` object (from [sb_from_inla()] or
-#'   [sb_fit_parts()]) with `contents`, or an `inla` fit (which is
+#' @param parts An `sb_parts` object (from [inla.check.parts()] or
+#'   [inla.check.parts.manual()]) with `contents`, or an `inla` fit (which is
 #'   converted internally).
 #' @param d_target Integer. Minimum free dimension \eqn{d} per block
 #'   (default 3). The actual block size is \eqn{m = d + r}, where
@@ -539,10 +539,10 @@ sb_blocks_lgocv <- function(parts, tag, d_target = 3L, seed = 1L,
 #'   \item{`unassessed`}{List of latent indices not covered.}
 #' }
 #'
-#' @seealso [strain_test()], [sb_from_inla()]
+#' @seealso [inla.check()], [inla.check.parts()]
 #' @export
-sb_blocks_auto <- function(parts, d_target = 3L, source = "prior", seed = 1L) {
-  if (inherits(parts, "inla")) parts <- sb_from_inla(parts)
+inla.check.blocks <- function(parts, d_target = 3L, source = "prior", seed = 1L) {
+  if (inherits(parts, "inla")) parts <- inla.check.parts(parts)
   ct <- parts$contents
   if (is.null(ct)) stop("parts$contents is NULL; set it or supply blocks manually", call. = FALSE)
   skip <- ct$tag %in% c("Predictor", "APredictor")
@@ -567,7 +567,7 @@ sb_blocks_auto <- function(parts, d_target = 3L, source = "prior", seed = 1L) {
       sb_blocks_lgocv(parts, tag, d_target = d_target, seed = seed, source = source),
       error = function(e) {
         skipped[tag] <<- conditionMessage(e)
-        message("sb_blocks_auto: skipping '", tag, "': ", conditionMessage(e))
+        message("inla.check.blocks: skipping '", tag, "': ", conditionMessage(e))
         NULL
       })
     if (is.null(bl)) next

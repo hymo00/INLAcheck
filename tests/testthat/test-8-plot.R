@@ -1,4 +1,4 @@
-## Plotting: plot.strain_test overview and detail views.
+## Plotting: plot.inla.check overview and detail views.
 
 test_that("plot overview and detail run without error and return data.frame", {
   set.seed(40)
@@ -7,7 +7,7 @@ test_that("plot overview and detail run without error and return data.frame", {
   x[101:104] <- x[101:104] + c(3, -3, 3, -3)
   pr <- gauss_parts(Q, x + rnorm(n) * 0.5, 4)
   pr$contents <- list(tag = "idx", start = 1L, length = n)
-  res <- strain_test(pr, test_windows(1:n, 4))
+  res <- inla.check(pr, test_windows(1:n, 4))
   ## Overview
   grDevices::pdf(NULL)
   on.exit(grDevices::dev.off(), add = TRUE)
@@ -32,7 +32,7 @@ test_that("sb_parts input (no summaries) plots BF only without error", {
   y <- backsolve(chol(as.matrix(Q)), rnorm(n)) + rnorm(n)
   pr <- gauss_parts(Q, y, 1)
   pr$contents <- list(tag = "x", start = 1L, length = n)
-  res <- strain_test(pr, test_windows(1:n, 4))
+  res <- inla.check(pr, test_windows(1:n, 4))
   grDevices::pdf(NULL)
   on.exit(grDevices::dev.off(), add = TRUE)
   df <- plot(res)

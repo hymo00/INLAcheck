@@ -7,12 +7,12 @@
 ##   mu0[[k]]     prior mean (default 0)
 ##   w[k]         integration weight omega_k (normalised)
 ## plus an optional constraint matrix `constr` (constr %*% (x - mu0) = 0).
-## This is the seam between INLA and the method: sb_from_inla() builds one,
+## This is the seam between INLA and the method: inla.check.parts() builds one,
 ## and nothing downstream knows about INLA.
 
 #' Build an sb_parts by hand
 #'
-#' Assembles the fit object that [strain_test()] and other functions
+#' Assembles the fit object that [inla.check()] and other functions
 #' consume, from user-supplied precisions and means. Use this when the
 #' Gaussian approximation comes from something other than INLA.
 #'
@@ -36,11 +36,11 @@
 #'   `"poisson"`. Only `"gaussian"` enables the exact spectral p-value
 #'   (`p_spec`); other values get `p_approx`.
 #'
-#' @return An object of class `sb_parts`. See [sb_from_inla()] for the
+#' @return An object of class `sb_parts`. See [inla.check.parts()] for the
 #'   full list of elements.
-#' @seealso [sb_from_inla()], [strain_test()]
+#' @seealso [inla.check.parts()], [inla.check()]
 #' @export
-sb_fit_parts <- function(Qprior, Qpost, mu, weights, mu0 = NULL, constr = NULL,
+inla.check.parts.manual <- function(Qprior, Qpost, mu, weights, mu0 = NULL, constr = NULL,
                          theta = NULL, likelihood = "unknown") {
   K <- length(Qprior)
   stopifnot(length(Qpost) == K, length(mu) == K, length(weights) == K,

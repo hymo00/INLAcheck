@@ -1,4 +1,4 @@
-## plot.R -- plot.strain_test: overview and detail plots.
+## plot.R -- plot.inla.check: overview and detail plots.
 #' @importFrom grDevices devAskNewPage
 #' @importFrom graphics abline axis legend lines mtext par plot.new points
 #'   polygon rect segments title
@@ -10,7 +10,7 @@ NULL
 
 .comp_type <- function(ci) ci$type %||% "graph"
 
-## ---- per-node max log10 BF (same logic as sb_nodes) -------------------------
+## ---- per-node max log10 BF (same logic as inla.check.nodes) -------------------------
 
 .node_log10bf <- function(blocks, tab, comp_start, comp_len) {
   comp_idx <- seq.int(comp_start, length.out = comp_len)
@@ -129,7 +129,7 @@ NULL
     col_vec <- ifelse(is.na(nr) | nr < rho2_floor, col_weak,
                       ifelse(!is.na(nc), col_flag_pt, col_informed))
     points(xv, yv, pch = 16, cex = 0.6, col = col_vec)
-    mtext("index order is not spatial; map sb_nodes(res) for the spatial picture",
+    mtext("index order is not spatial; map inla.check.nodes(res) for the spatial picture",
           side = 1, line = 2.5, cex = 0.65, adj = 0, col = grDevices::grey(0.4))
   }
 
@@ -265,12 +265,12 @@ NULL
 
 ## ---- main plot method -------------------------------------------------------
 
-#' Plot a strain_test result
+#' Plot a inla.check result
 #'
 #' Draws the diagnostic as \eqn{\log_{10}(BF)} strips along the
 #' latent field.
 #'
-#' @param x A `strain_test` object.
+#' @param x A `inla.check` object.
 #' @param component Character or `NULL`. `NULL` (default) draws one strip
 #'   per assessed component (overview). A component name draws a detail
 #'   view: posterior mean on top (if available from the INLA fit) and the
@@ -295,17 +295,17 @@ NULL
 #' marks the `flag_bf` threshold.
 #'
 #' Graph and spatial components are shown in index order, which is not
-#' necessarily spatial. Use [sb_nodes()] for per-node values to map onto
+#' necessarily spatial. Use [inla.check.nodes()] for per-node values to map onto
 #' your own coordinates.
 #'
 #' @return Invisibly, a `data.frame` of what was drawn: `component`,
 #'   `type` (ordered/iid/graph), `item` (block or node id), `lo`, `hi`
 #'   (`NA` for node-level rows), `log10BF`, `informed`, `cluster`.
 #'
-#' @seealso [strain_test()], [sb_nodes()]
-#' @method plot strain_test
+#' @seealso [inla.check()], [inla.check.nodes()]
+#' @method plot inla.check
 #' @export
-plot.strain_test <- function(x, component = NULL, ...) {
+plot.inla.check <- function(x, component = NULL, ...) {
   tab <- x$table
   ci_all <- x$component_info
   if (is.null(ci_all) || !length(ci_all)) {

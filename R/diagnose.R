@@ -1,4 +1,4 @@
-## diagnose.R -- strain_test and its print/summary methods.
+## diagnose.R -- inla.check and its print/summary methods.
 ##
 ## Blocks are scored in vectorised batches: for each theta node k,
 ## .pivot_batch() extracts (a, d) for all blocks at once, and
@@ -170,9 +170,9 @@
   list(a = 1 - ev$values, d = as.numeric(crossprod(ev$vectors, b_vec)))
 }
 
-#' Control settings for strain_test
+#' Control settings for inla.check
 #'
-#' Returns a list of internal settings passed to [strain_test()]
+#' Returns a list of internal settings passed to [inla.check()]
 #' via its `control` argument. The defaults are fine for almost all cases.
 #'
 #' @param pivot Character. How the block pivot is constructed:
@@ -194,10 +194,10 @@
 #'   \eqn{\theta} point; the rest keep their modal values.
 #'   `NULL` (default) uses `flag_bf / 4`. Set to `0` to integrate
 #'   all blocks over \eqn{\theta} (no screening).
-#' @return A named list of class `sb_control`.
-#' @seealso [strain_test()]
+#' @return A named list of class `inla.check.control`.
+#' @seealso [inla.check()]
 #' @export
-sb_control <- function(pivot = c("auto", "marginal", "conditional"),
+inla.check.control <- function(pivot = c("auto", "marginal", "conditional"),
                        R_spec = 1e5L, seed = 1L,
                        chunk = 5e4L, screen_bf = NULL) {
   pivot <- match.arg(pivot)
@@ -207,7 +207,7 @@ sb_control <- function(pivot = c("auto", "marginal", "conditional"),
             is.null(screen_bf) || (is.numeric(screen_bf) && length(screen_bf) == 1L))
   structure(list(pivot = pivot, R_spec = as.integer(R_spec), seed = seed,
                  chunk = as.integer(chunk), screen_bf = screen_bf),
-            class = "sb_control")
+            class = "inla.check.control")
 }
 
 #' Check latent Gaussianity
@@ -219,13 +219,13 @@ sb_control <- function(pivot = c("auto", "marginal", "conditional"),
 #'
 #' @param fit An `inla` object fitted with
 #'   `control.compute = list(config = TRUE)`, or an `sb_parts` object
-#'   built by [sb_fit_parts()].
+#'   built by [inla.check.parts.manual()].
 #' @param blocks How to partition the latent field into blocks. A block
 #'   \eqn{V} is a set of latent indices; blocks may overlap.
 #'   \describe{
 #'     \item{`NULL` or `"prior"` (default)}{Builds blocks from each
 #'       component's prior correlations at the modal \eqn{\hat\theta}.
-#'       See [sb_blocks_auto()].}
+#'       See [inla.check.blocks()].}
 #'     \item{`"posterior"`}{Builds blocks from marginal posterior
 #'       correlations of the full model, grouping nodes the data
 #'       inform jointly.}
@@ -241,7 +241,7 @@ sb_control <- function(pivot = c("auto", "marginal", "conditional"),
 #' @param flag_bf Numeric. BF threshold for flagging a block (default 10).
 #' @param rho2_floor Numeric. \eqn{\rho^2} threshold below which a block
 #'   is labelled "weakly informed" (default 0.1).
-#' @param control A list from [sb_control()].
+#' @param control A list from [inla.check.control()].
 #'
 #' @details
 #' **Blocks and pivots.**
@@ -315,7 +315,7 @@ sb_control <- function(pivot = c("auto", "marginal", "conditional"),
 #' Use `int.strategy = "eb"` (K=1) for a quick screen or
 #' `"ccd"` for a full run.
 #'
-#' @return An object of class `strain_test`, a list with:
+#' @return An object of class `inla.check`, a list with:
 #' \describe{
 #'   \item{`table`}{`data.frame`, one row per block: `block`, `m` (block
 #'     size), `M`, `kappa_hat`, `rho2`, `p_univ`, `logBF`, `reading`,
@@ -333,14 +333,14 @@ sb_control <- function(pivot = c("auto", "marginal", "conditional"),
 #'   \item{`skipped`}{Named character: components not assessed, with reason.}
 #'   \item{`unassessed`}{List of latent indices not covered by any block.}
 #'   \item{`contents`}{Component layout of the latent field.}
-#'   \item{`component_info`}{Per-component metadata for [plot.strain_test()].}
+#'   \item{`component_info`}{Per-component metadata for [plot.inla.check()].}
 #' }
-#' Per-node results are built on the fly by [sb_nodes()].
-#' For components with prior \eqn{\tau R}, [sb_lift()] gives the matrices
+#' Per-node results are built on the fly by [inla.check.nodes()].
+#' For components with prior \eqn{\tau R}, [inla.check.lift()] gives the matrices
 #' for a scale refit.
 #'
-#' @seealso [sb_blocks_auto()], [sb_nodes()], [sb_lift()], [sb_control()],
-#'   [sb_from_inla()], [sb_fit_parts()]
+#' @seealso [inla.check.blocks()], [inla.check.nodes()], [inla.check.lift()], [inla.check.control()],
+#'   [inla.check.parts()], [inla.check.parts.manual()]
 #'
 #' @examples
 #' \donttest{
@@ -354,19 +354,19 @@ sb_control <- function(pivot = c("auto", "marginal", "conditional"),
 #'             data = dat,
 #'             control.compute = list(config = TRUE),
 #'             control.inla = list(int.strategy = "eb"))
-#' res <- strain_test(fit)
+#' res <- inla.check(fit)
 #' print(res)
 #' summary(res)
 #' as.data.frame(res)
 #' }
 #' @export
-strain_test <- function(fit, blocks = NULL, kappa_design = 3,
+inla.check <- function(fit, blocks = NULL, kappa_design = 3,
                         flag_bf = 10, rho2_floor = 0.1,
-                        control = sb_control()) {
+                        control = inla.check.control()) {
   if (inherits(fit, "inla")) {
     if (is.null(fit$misc$configs))
       stop("refit with control.compute = list(config = TRUE)", call. = FALSE)
-    parts <- sb_from_inla(fit)
+    parts <- inla.check.parts(fit)
     inla_fit <- fit
   } else if (inherits(fit, "sb_parts")) {
     parts <- fit
@@ -381,7 +381,7 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
   block_source <- "user"; skipped <- character(0); unassessed <- list()
   if (is.null(blocks) || identical(blocks, "prior") || identical(blocks, "posterior")) {
     src <- if (identical(blocks, "posterior")) "posterior" else "prior"
-    blocks <- sb_blocks_auto(parts, source = src, seed = control$seed)
+    blocks <- inla.check.blocks(parts, source = src, seed = control$seed)
     block_source <- attr(blocks, "source") %||% src
     skipped <- attr(blocks, "skipped") %||% character(0)
     unassessed <- attr(blocks, "unassessed") %||% list()
@@ -415,7 +415,7 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
       block_source = block_source, skipped = skipped, unassessed = unassessed,
       notes = "no blocks could be built", contents = parts$contents,
       component_info = .build_component_info(parts$contents, NULL, blocks, inla_fit)),
-      class = "strain_test"))
+      class = "inla.check"))
   }
   R_spec <- control$R_spec; seed <- control$seed
   Mk <- rho2k <- lBm <- lBp <- mina <- matrix(NA_real_, N, K)
@@ -838,7 +838,7 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
                  unassessed = unassessed, notes = notes,
                  contents = parts$contents,
                  component_info = comp_info),
-            class = "strain_test")
+            class = "inla.check")
 }
 
 ## ---- internal table builders ------------------------------------------------
@@ -994,13 +994,13 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
 
 ## ---- accessors --------------------------------------------------------------
 
-#' Per-node results from a strain_test
+#' Per-node results from a inla.check
 #'
 #' Builds a data.frame with one row per latent node covered by at least
 #' one block, summarising the diagnostic across all blocks that contain
 #' the node.
 #'
-#' @param x A `strain_test` object.
+#' @param x A `inla.check` object.
 #' @return A `data.frame` with columns:
 #' \describe{
 #'   \item{`node`}{Integer. Latent-field index (1 to \eqn{n}).}
@@ -1013,16 +1013,16 @@ strain_test <- function(fit, blocks = NULL, kappa_design = 3,
 #'   \item{`cluster`}{Integer. Cluster id if the node belongs to a
 #'     flagged cluster; `NA` otherwise.}
 #' }
-#' @seealso [strain_test()], [plot.strain_test()]
+#' @seealso [inla.check()], [plot.inla.check()]
 #' @export
-sb_nodes <- function(x) .build_node_table(x$blocks, x$table, x$contents)
+inla.check.nodes <- function(x) .build_node_table(x$blocks, x$table, x$contents)
 
-#' Convert a strain_test to a data.frame
+#' Convert a inla.check to a data.frame
 #'
 #' Returns the block table as a plain data.frame, with optional filters
 #' and an extended column set.
 #'
-#' @param x A `strain_test` object.
+#' @param x A `inla.check` object.
 #' @param ... Ignored.
 #' @param component Character. Keep only blocks in this component.
 #' @param flagged Logical. If `TRUE`, keep only flagged blocks.
@@ -1034,9 +1034,9 @@ sb_nodes <- function(x) .build_node_table(x$blocks, x$table, x$contents)
 #'   `block`, `component`, `nodes` (character), `BF`,
 #'   `ρ²`, `p_univ`, `reading`, `cluster`, `kappa_hat`, and
 #'   either `p_spec` (Gaussian likelihood) or `p_approx` (non-Gaussian).
-#' @seealso [strain_test()], [sb_nodes()]
+#' @seealso [inla.check()], [inla.check.nodes()]
 #' @exportS3Method base::as.data.frame
-as.data.frame.strain_test <- function(x, ..., component = NULL, flagged = NULL,
+as.data.frame.inla.check <- function(x, ..., component = NULL, flagged = NULL,
                                       cluster = NULL, full = FALSE) {
   tab <- x$table; N <- nrow(tab)
   spec <- identical(x$likelihood, "gaussian")
@@ -1144,17 +1144,17 @@ as.data.frame.strain_test <- function(x, ..., component = NULL, flagged = NULL,
 
 ## ---- print ------------------------------------------------------------------
 
-#' Print a strain_test result
+#' Print a inla.check result
 #'
 #' Shows the header (likelihood, integration points, block source), a
 #' per-component summary table, and each flagged cluster with its best
 #' block's BF and p_univ.
 #'
-#' @param x A `strain_test` object.
+#' @param x A `inla.check` object.
 #' @param ... Ignored.
 #' @return `x`, invisibly.
 #' @exportS3Method base::print
-print.strain_test <- function(x, ...) {
+print.inla.check <- function(x, ...) {
   tab <- x$table
   utf8 <- .sb_utf8()
   ge_sym  <- if (utf8) intToUtf8(0x2265L) else ">="
@@ -1260,21 +1260,21 @@ print.strain_test <- function(x, ...) {
   }
 
   cat("\n")
-  cat(.sb_style("  More: summary(res), as.data.frame(res), sb_nodes(res)", "dim"), "\n")
+  cat(.sb_style("  More: summary(res), as.data.frame(res), inla.check.nodes(res)", "dim"), "\n")
   invisible(x)
 }
 
-#' Summarise a strain_test result
+#' Summarise a inla.check result
 #'
 #' Prints a one-line reading count, then each flagged cluster with every
 #' flagged block's BF, \eqn{\rho^2}, p_univ, p_spec or p_approx, and
 #' kappa_hat.
 #'
-#' @param object A `strain_test` object.
+#' @param object A `inla.check` object.
 #' @param ... Ignored.
 #' @return Invisibly, a named list of data.frames (one per cluster).
 #' @exportS3Method base::summary
-summary.strain_test <- function(object, ...) {
+summary.inla.check <- function(object, ...) {
   tab <- object$table
   utf8 <- .sb_utf8()
   middot <- if (utf8) intToUtf8(0x00b7L) else "*"

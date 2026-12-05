@@ -1,6 +1,6 @@
-## Live INLA: real fit through strain_test, and sb_lift + generic3 refit.
+## Live INLA: real fit through inla.check, and inla.check.lift + generic3 refit.
 
-test_that("real INLA fit through strain_test", {
+test_that("real INLA fit through inla.check", {
   skip_if_no_inla()
   set.seed(200)
   n <- 60
@@ -10,14 +10,14 @@ test_that("real INLA fit through strain_test", {
   fit <- INLA::inla(y ~ 1 + f(idx, model = "rw1", constr = TRUE),
                     data = dat, family = "gaussian",
                     control.compute = list(config = TRUE))
-  res <- strain_test(fit)
-  expect_s3_class(res, "strain_test")
+  res <- inla.check(fit)
+  expect_s3_class(res, "inla.check")
   expect_gt(nrow(res$table), 0)
   expect_true(all(is.finite(res$table$M)))
   expect_true(all(res$table$rho2 >= 0 & res$table$rho2 <= 1))
 })
 
-test_that("sb_lift + generic3 refit: s > 1 on planted case", {
+test_that("inla.check.lift + generic3 refit: s > 1 on planted case", {
   skip_if_no_inla()
   set.seed(201)
   n <- 80
@@ -29,9 +29,9 @@ test_that("sb_lift + generic3 refit: s > 1 on planted case", {
   fit <- INLA::inla(y ~ 1 + f(idx, model = "rw1", constr = TRUE),
                     data = dat, family = "gaussian",
                     control.compute = list(config = TRUE))
-  res <- strain_test(fit)
+  res <- inla.check(fit)
   expect_true(any(res$table$flagged))
-  L <- sb_lift(fit, res)
+  L <- inla.check.lift(fit, res)
   expect_true(!is.null(L$C1) && !is.null(L$C2))
   ## Refit via generic3: free scale
   hyp_free <- list(

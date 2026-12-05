@@ -1,4 +1,4 @@
 library(testthat)
-library(LGMdiag)
+library(INLAcheck)
 
-test_check("LGMdiag")
+test_check("INLAcheck")

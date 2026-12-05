@@ -1,4 +1,4 @@
-## inla.R -- the only INLA-dependent file: a fitted INLA object -> sb_parts.
+## inla.R -- the only INLA-dependent file: a fitted INLA object -> sb_parts (inla.check.parts).
 ##
 ## Reads fit$misc$configs (needs control.compute = list(config = TRUE)). Per
 ## configuration k it uses Q (posterior precision of the Gaussian
@@ -16,7 +16,7 @@
 #' Build an sb_parts from an INLA fit
 #'
 #' Reads the stored configurations from a fitted INLA model and assembles
-#' the `sb_parts` object that [strain_test()] and other functions consume.
+#' the `sb_parts` object that [inla.check()] and other functions consume.
 #' The fit must use `control.compute = list(config = TRUE)`.
 #'
 #' @param fit An `INLA::inla()` object with stored configurations.
@@ -43,9 +43,9 @@
 #'   \item{`contents`}{`data.frame` with `tag`, `start`, `length` for
 #'     each latent component (random effects, intercept, predictor).}
 #' }
-#' @seealso [sb_fit_parts()], [strain_test()]
+#' @seealso [inla.check.parts.manual()], [inla.check()]
 #' @export
-sb_from_inla <- function(fit, weights = NULL, mean = c("mean", "improved.mean")) {
+inla.check.parts <- function(fit, weights = NULL, mean = c("mean", "improved.mean")) {
   mean <- match.arg(mean)
   cfg <- fit$misc$configs
   if (is.null(cfg)) stop("no configs stored; refit with control.compute = list(config = TRUE)",
@@ -53,7 +53,7 @@ sb_from_inla <- function(fit, weights = NULL, mean = c("mean", "improved.mean"))
   conf <- cfg$config; K <- length(conf)
   if (is.null(conf[[1]]$Qprior))
     stop("this INLA version does not store $Qprior in configs; supply the prior ",
-         "precisions yourself through sb_fit_parts()", call. = FALSE)
+         "precisions yourself through inla.check.parts.manual()", call. = FALSE)
   Qpost  <- lapply(conf, function(cf) sb_inla_sym(cf$Q))
   Qprior <- lapply(conf, function(cf) sb_inla_sym(cf$Qprior))
   mu     <- lapply(conf, function(cf) as.numeric(cf[[mean]] %||% cf$mean))
@@ -69,7 +69,7 @@ sb_from_inla <- function(fit, weights = NULL, mean = c("mean", "improved.mean"))
   theta <- tryCatch(do.call(rbind, lapply(conf, function(cf) as.numeric(cf$theta))),
                     error = function(e) NULL)
   fam <- tryCatch(unique(tolower(fit$.args$family)), error = function(e) "unknown")
-  parts <- sb_fit_parts(Qprior, Qpost, cs$mu, weights, constr = cs$A, theta = theta,
+  parts <- inla.check.parts.manual(Qprior, Qpost, cs$mu, weights, constr = cs$A, theta = theta,
                         likelihood = if (length(fam) == 1) fam else "mixed")
   parts$contents <- sb_align_contents(cfg$contents, n)
   parts$inla_notes <- cs$notes
@@ -84,7 +84,7 @@ sb_from_inla <- function(fit, weights = NULL, mean = c("mean", "improved.mean"))
         any(Matrix::diag(parts$D[[k]])[comp_idx] != 0)
       }, TRUE)
       if (!any(has_obs))
-        message("sb_from_inla: component '", ct$tag[j],
+        message("inla.check.parts: component '", ct$tag[j],
                 "' has D[i,i] = 0 on all nodes at every config; ",
                 "it may not receive observations (check the predictor)")
     }
@@ -118,10 +118,10 @@ sb_inla_constr <- function(cc, n, mu, Qprior, Qpost) {
   if (ncol(A) != n || nrow(A) != cc$nc)
     stop("constraint matrix dimensions (", nrow(A), " x ", ncol(A),
          ") do not match nc = ", cc$nc, " and n = ", n,
-         "; supply constr through sb_fit_parts()", call. = FALSE)
+         "; supply constr through inla.check.parts.manual()", call. = FALSE)
   if (!is.null(cc$e) && any(abs(cc$e) > 1e-12))
     stop("nonzero constraint right-hand side: supply a feasible prior mean through ",
-         "sb_fit_parts(mu0 = ...)", call. = FALSE)
+         "inla.check.parts.manual(mu0 = ...)", call. = FALSE)
   rel_viol <- max(vapply(mu, function(m) {
     max(abs(A %*% m)) / (max(abs(A)) * max(1, max(abs(m))) * sqrt(n))
   }, 1))
