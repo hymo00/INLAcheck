@@ -32,3 +32,6 @@ importFrom(methods,
   as,
   new
 )
+
+useDynLib(INLAcheck, .registration = TRUE)
+importFrom(Rcpp, evalCpp)

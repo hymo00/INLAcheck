@@ -138,11 +138,17 @@ inla.check.index <- function(parts, tag) {
 
 #' @noRd
 sb_block_component <- function(parts, blocks) {
+  ## Components are contiguous index ranges: a block lies in component i
+  ## iff min(V) and max(V) both lie in [start_i, end_i]. Vectorised over blocks.
   ct <- parts$contents; ends <- ct$start + ct$length - 1L
-  vapply(blocks, function(V) {
-    hit <- which(vapply(seq_along(ct$tag), function(i) all(V >= ct$start[i] & V <= ends[i]), TRUE))
-    if (length(hit) == 1L) ct$tag[hit] else "SPANS-COMPONENTS"
-  }, "")
+  if (!length(blocks)) return(character(0))
+  bid <- rep.int(seq_along(blocks), lengths(blocks)); v <- unlist(blocks, use.names = FALSE)
+  lo <- vapply(split(v, bid), min, 1); hi <- vapply(split(v, bid), max, 1)
+  out <- rep("SPANS-COMPONENTS", length(blocks))
+  hits <- vapply(seq_along(lo), function(b) {
+    h <- which(lo[b] >= ct$start & hi[b] <= ends); if (length(h) == 1L) h else NA_integer_ }, 1L)
+  out[!is.na(hits)] <- ct$tag[hits[!is.na(hits)]]
+  out
 }
 
 ## ---- correlation-based block builder (LGOCV) --------------------------------
@@ -236,7 +242,8 @@ sb_blocks_lgocv <- function(parts, tag, d_target = 3L, seed = 1L,
     ## Posterior correlations from MARGINAL Sigma_post = Qpost^{-1} (full model)
     kmode <- which.max(parts$w)
     hop2_global <- lapply(hop2, function(h) idx[h])
-    Si_full <- sb_selinv(parts$Qpost[[kmode]], hop2_global, constr = parts$constr)
+    Si_full <- sb_selinv(parts$Qpost[[kmode]], constr = parts$constr,
+                         pattern = .pair_pattern(hop2_global, idx, nrow(parts$Qpost[[kmode]])))
     if (is.null(Si_full))
       stop("sb_selinv failed; INLA's inla.qinv may not be available", call. = FALSE)
     sig_diag <- as.numeric(Si_full[cbind(idx, idx)])
@@ -265,7 +272,7 @@ sb_blocks_lgocv <- function(parts, tag, d_target = 3L, seed = 1L,
       SCt <- as.matrix(Matrix::solve(chol_Q, Ct))
       kr <- list(SCt = SCt, CSCt_inv = solve(crossprod(Ct, SCt)))
     }
-    Si <- sb_selinv(Q_prec, hop2)
+    Si <- sb_selinv(Q_prec, pattern = .pair_pattern(hop2, seq_len(n_comp), n_comp))
     if (is.null(Si))
       stop("sb_selinv failed; INLA's inla.qinv may not be available", call. = FALSE)
     sig_diag <- Matrix::diag(Si)
@@ -320,9 +327,10 @@ sb_blocks_lgocv <- function(parts, tag, d_target = 3L, seed = 1L,
     for (s in short) hop3_sets[[s]] <- unique(hop3_sets[[s]])
     if (source == "posterior") {
       hop3_global <- lapply(hop3_sets, function(h) if (length(h)) idx[h] else integer(0))
-      Si3 <- sb_selinv(parts$Qpost[[kmode]], hop3_global, constr = parts$constr)
+      Si3 <- sb_selinv(parts$Qpost[[kmode]], constr = parts$constr,
+                       pattern = .pair_pattern(hop3_global, idx, nrow(parts$Qpost[[kmode]])))
     } else {
-      Si3 <- sb_selinv(Q_prec, hop3_sets)
+      Si3 <- sb_selinv(Q_prec, pattern = .pair_pattern(hop3_sets, seq_len(n_comp), n_comp))
     }
     if (!is.null(Si3)) {
       if (source == "posterior") {
@@ -382,7 +390,7 @@ sb_blocks_lgocv <- function(parts, tag, d_target = 3L, seed = 1L,
     if (is.null(nbrs)) next
     avail <- nbrs[!assigned[nbrs]]
     if (length(avail) < m_target - 1L) next
-    V <- sort(c(i, avail[seq_len(m_target - 1L)]))
+    V <- sort.int(c(i, avail[seq_len(m_target - 1L)]), method = "radix")
     m <- length(V)
     rc <- 0L
     if (n_constr_rows > 0L) {
@@ -580,8 +588,7 @@ inla.check.blocks <- function(parts, d_target = 3L, source = "prior", seed = 1L)
     all_blocks <- c(all_blocks, bl)
     all_comp <- c(all_comp, rep(tag, length(bl)))
     all_centres <- c(all_centres, if (!is.null(bl_centres)) bl_centres else vector("list", length(bl)))
-    all_info <- c(all_info, if (!is.null(bl_info))
-      lapply(seq_len(nrow(bl_info)), function(r) bl_info[r, ]) else vector("list", length(bl)))
+    if (!is.null(bl_info)) all_info[[length(all_info) + 1L]] <- bl_info
     all_tsrc <- c(all_tsrc, rep(tsrc, length(bl)))
   }
   if (!length(all_blocks)) {
@@ -590,7 +597,7 @@ inla.check.blocks <- function(parts, d_target = 3L, source = "prior", seed = 1L)
                      theta_source = character(0), seed = seed, source = source,
                      skipped = skipped, unassessed = all_unassessed))
   }
-  info <- do.call(rbind, lapply(all_info, as.data.frame))
+  info <- do.call(rbind, all_info); rownames(info) <- NULL
   structure(all_blocks, component = all_comp, centres = all_centres,
             info = info, theta_source = all_tsrc, seed = seed,
             source = source, skipped = skipped, unassessed = all_unassessed)
@@ -634,4 +641,14 @@ sb_node_max_bf <- function(blocks, bf, n) {
     out[idx] <- pmax(out[idx], bf[i], na.rm = TRUE)
   }
   out
+}
+
+
+## Sparse pattern of the pairs (seed_k, j) for j in sets[[k]]; seeds are seed_ids[k].
+## Only these pairs (and the diagonal, always in P) are read downstream.
+.pair_pattern <- function(sets, seed_ids, n) {
+  len <- lengths(sets)
+  Matrix::sparseMatrix(i = rep(seed_ids, len)[seq_len(sum(len))],
+                       j = as.integer(unlist(sets, use.names = FALSE)),
+                       x = 1, dims = c(n, n))
 }

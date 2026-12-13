@@ -186,6 +186,12 @@
 #' @param seed Integer or `NULL`. RNG seed for the spectral Monte Carlo;
 #'   the caller's RNG state is always restored. `NULL` uses the current
 #'   stream. Default `1`.
+#' @param route_mode Character. How block posterior covariances are
+#'   extracted. `"auto"` (default) uses, per block, the cheaper of two exact
+#'   routes (prior neighbourhood, or nodes coupled through the data) and
+#'   needs no posterior covariance for unobserved blocks; `"prior"` always
+#'   uses the prior neighbourhood. Both give the same results; `"auto"`
+#'   applies with the conditional pivot or without constraints.
 #' @param chunk Integer. Number of blocks scored in one memory batch.
 #'   Default `5e4`.
 #' @param screen_bf Numeric or `NULL`. Modal-\eqn{\theta} screening
@@ -199,14 +205,17 @@
 #' @export
 inla.check.control <- function(pivot = c("auto", "marginal", "conditional"),
                        R_spec = 1e5L, seed = 1L,
-                       chunk = 5e4L, screen_bf = NULL) {
+                       chunk = 5e4L, screen_bf = NULL,
+                       route_mode = c("auto", "prior")) {
   pivot <- match.arg(pivot)
+  route_mode <- match.arg(route_mode)
   stopifnot(is.numeric(R_spec), length(R_spec) == 1L,
             is.null(seed) || (is.numeric(seed) && length(seed) == 1L),
             is.numeric(chunk), length(chunk) == 1L,
             is.null(screen_bf) || (is.numeric(screen_bf) && length(screen_bf) == 1L))
   structure(list(pivot = pivot, R_spec = as.integer(R_spec), seed = seed,
-                 chunk = as.integer(chunk), screen_bf = screen_bf),
+                 chunk = as.integer(chunk), screen_bf = screen_bf,
+                 route_mode = route_mode),
             class = "inla.check.control")
 }
 
@@ -431,7 +440,10 @@ inla.check <- function(fit, blocks = NULL, kappa_design = 3,
   B_list <- vector("list", N)
   tB_list <- vector("list", N)
   has_constr <- pivot == "conditional" && !is.null(parts$constr)
-  for (i in seq_len(N)) {
+  if (has_constr && .use_cpp()) {
+    bb <- sb_block_basis(as.matrix(parts$constr), blocks)
+    B_list <- bb$B; dims[] <- bb$dims; tB_list <- lapply(B_list, t)
+  } else for (i in seq_len(N)) {
     V <- blocks[[i]]
     m_i <- length(V)
     if (has_constr) {
@@ -460,14 +472,25 @@ inla.check <- function(fit, blocks = NULL, kappa_design = 3,
     if (p1 > p2) integer(0) else MN@i[p1:p2] + 1L
   })
 
+  ## Adaptive extraction route (exact): per block, prior route N(V) or curvature
+  ## route V+ = V u {j: D_Vj != 0}, whichever is smaller; Sigma-free if unobserved.
+  ## Valid when the conditional pivot is used or there are no constraints.
+  adapt_ok <- .use_cpp() && !identical(control$route_mode, "prior") && !is.null(parts$D) &&
+    (is.null(parts$constr) || pivot == "conditional")
+  route <- NULL; Fsets <- Nsets; MF_sel <- MN
+  if (adapt_ok) {
+    ar <- .adaptive_sets(parts$D[[kmode]], MV, Nsets, blocks)
+    route <- ar$route; Fsets <- ar$Fsets; MF_sel <- ar$MF
+  }
+
   ## Selected inverse at the modal theta: probe INLA availability, cache for reuse
-  Si_cache <- sb_selinv(parts$Qpost[[kmode]], Nsets, MF = MN, constr = parts$constr)
+  Si_cache <- sb_selinv(parts$Qpost[[kmode]], Fsets, MF = MF_sel, constr = parts$constr)
   has_selinv <- !is.null(Si_cache)
   if (!has_selinv) message("INLA not available: per-block solves (slow for large n)")
 
   ## Precompute CSC positions for the Q and Si patterns (once, before theta loop)
   bp_Q <- bp_Si <- NULL
-  if (has_selinv) {
+  if (has_selinv && !.use_cpp()) {
     Qg <- methods::as(methods::as(parts$Qprior[[kmode]], "generalMatrix"), "CsparseMatrix")
     bp_Q <- .precompute_gather(Qg, blocks, Nsets)
     Sig <- methods::as(methods::as(Si_cache, "generalMatrix"), "CsparseMatrix")
@@ -485,7 +508,10 @@ inla.check <- function(fit, blocks = NULL, kappa_design = 3,
 
     use_identity <- !is.null(Si)
     Qx <- Six <- bp_Q_k <- bp_Si_k <- NULL
-    if (use_identity && !is.null(bp_Q)) {
+    cpp_k <- use_identity && .use_cpp()
+    if (cpp_k) {
+      Qg_k <- methods::as(methods::as(parts$Qprior[[k]], "generalMatrix"), "CsparseMatrix")
+    } else if (use_identity && !is.null(bp_Q)) {
       Qg_k <- methods::as(methods::as(parts$Qprior[[k]], "generalMatrix"), "CsparseMatrix")
       bp_Q_k <- if (.same_pattern(Qg_k, bp_Q)) bp_Q
                 else .precompute_gather(Qg_k, blocks, Nsets)
@@ -501,7 +527,7 @@ inla.check <- function(fit, blocks = NULL, kappa_design = 3,
     chunk <- control$chunk
     for (start in seq(1L, N, by = chunk)) {
       ids <- start:min(N, start + chunk - 1L)
-      if (use_identity && is.null(bp_Q_k)) {
+      if (use_identity && is.null(bp_Q_k) && !cpp_k) {
         QVV_mats  <- .gather_blocks(tr_Q,  blocks[ids], blocks[ids])
         QNV_mats  <- .gather_blocks(tr_Q,  Nsets[ids],  blocks[ids])
         SiNN_mats <- .gather_blocks(tr_Si, Nsets[ids],  Nsets[ids])
@@ -510,6 +536,17 @@ inla.check <- function(fit, blocks = NULL, kappa_design = 3,
       a_store <- vector("list", length(ids))
       d_store <- vector("list", length(ids))
 
+      if (cpp_k) {
+        if (adapt_ok) {
+          Dg_k <- methods::as(methods::as(parts$D[[k]], "generalMatrix"), "CsparseMatrix")
+          kr <- sb_block_kernel_csc(Qg_k@p, Qg_k@i, Qg_k@x, Si@p, Si@i, Si@x,
+                                    ids, blocks, Fsets, B_list, gk,
+                                    route_ = route, Dp_ = Dg_k@p, Di_ = Dg_k@i, Dx_ = Dg_k@x)
+        } else
+        kr <- sb_block_kernel_csc(Qg_k@p, Qg_k@i, Qg_k@x, Si@p, Si@i, Si@x,
+                                  ids, blocks, Nsets, B_list, gk)
+        a_store <- kr$a; d_store <- kr$d
+      } else
       for (jj in seq_along(ids)) {
         i <- ids[jj]
         V <- blocks[[i]]
@@ -560,7 +597,7 @@ inla.check <- function(fit, blocks = NULL, kappa_design = 3,
         a_store[[jj]] <- 1 - ev$values
         d_store[[jj]] <- as.numeric(crossprod(ev$vectors, b_vec))
       }
-      if (use_identity && is.null(bp_Q_k)) rm(QVV_mats, QNV_mats, SiNN_mats)
+      if (use_identity && is.null(bp_Q_k) && !cpp_k) rm(QVV_mats, QNV_mats, SiNN_mats)
 
       ## Batch score by dimension group
       for (d_str in names(dim_groups)) {
@@ -639,13 +676,20 @@ inla.check <- function(fit, blocks = NULL, kappa_design = 3,
       cand_dim_groups <- lapply(cand_unique_dims, function(d) which(cand_dims == d))
       names(cand_dim_groups) <- as.character(cand_unique_dims)
 
+      chol_sym <- NULL
       for (k in seq_len(K)) {
         if (k == kmode) next
         gk <- as.numeric(parts$Qprior[[k]] %*% (parts$mu[[k]] - parts$mu0[[k]]))
 
         if (use_solve) {
           ## -- Batched Cholesky-solve path --
-          chol_k <- Matrix::Cholesky(parts$Qpost[[k]], LDL = FALSE, super = NA)
+          ## same sparsity pattern at every theta: reuse the symbolic analysis
+          chol_k <- if (is.null(chol_sym)) NULL else
+            tryCatch(Matrix::update(chol_sym, parts$Qpost[[k]]), error = function(e) NULL)
+          if (is.null(chol_k)) {
+            chol_k <- Matrix::Cholesky(parts$Qpost[[k]], LDL = FALSE, super = NA)
+            chol_sym <- chol_k
+          }
           SAt_k <- NULL; ASAt_inv_k <- NULL
           if (!is.null(parts$constr)) {
             SAt_k <- as.matrix(Matrix::solve(chol_k, t(parts$constr)))
@@ -711,13 +755,19 @@ inla.check <- function(fit, blocks = NULL, kappa_design = 3,
             if (p1 > p2) integer(0) else cand_MN_k@i[p1:p2] + 1L
           })
 
-          Si_raw <- sb_selinv(parts$Qpost[[k]], cand_Nsets_k, MF = cand_MN_k,
+          cand_route <- NULL; cand_F <- cand_Nsets_k; cand_MF <- cand_MN_k
+          if (adapt_ok) {
+            car <- .adaptive_sets(parts$D[[k]], cand_MV, cand_Nsets_k, cand_blocks)
+            cand_route <- car$route; cand_F <- car$Fsets; cand_MF <- car$MF
+          }
+          Si_raw <- sb_selinv(parts$Qpost[[k]], cand_F, MF = cand_MF,
                               constr = parts$constr)
           Si <- methods::as(methods::as(Si_raw, "generalMatrix"), "CsparseMatrix")
           Qg_k <- methods::as(methods::as(parts$Qprior[[k]], "generalMatrix"),
                               "CsparseMatrix")
+          if (!.use_cpp()) {
           bp_Q_cand <- .precompute_gather(Qg_k, cand_blocks, cand_Nsets_k)
-          bp_Si_cand <- .precompute_gather(Si, cand_blocks, cand_Nsets_k)
+          bp_Si_cand <- .precompute_gather(Si, cand_blocks, cand_Nsets_k) }
           Qx_k <- Qg_k@x; Six_k <- Si@x
 
           chunk <- control$chunk
@@ -725,6 +775,16 @@ inla.check <- function(fit, blocks = NULL, kappa_design = 3,
             cids <- cstart:min(n_cand, cstart + chunk - 1L)
             a_store <- vector("list", length(cids))
             d_store <- vector("list", length(cids))
+            if (.use_cpp()) {
+              kr <- if (adapt_ok) {
+                Dg_k <- methods::as(methods::as(parts$D[[k]], "generalMatrix"), "CsparseMatrix")
+                sb_block_kernel_csc(Qg_k@p, Qg_k@i, Qg_k@x, Si@p, Si@i, Si@x,
+                                    cids, cand_blocks, cand_F, cand_B, gk,
+                                    route_ = cand_route, Dp_ = Dg_k@p, Di_ = Dg_k@i, Dx_ = Dg_k@x)
+              } else sb_block_kernel_csc(Qg_k@p, Qg_k@i, Qg_k@x, Si@p, Si@i, Si@x,
+                                        cids, cand_blocks, cand_Nsets_k, cand_B, gk)
+              a_store <- kr$a; d_store <- kr$d
+            } else
             for (jj in seq_along(cids)) {
               ci <- cids[jj]; V <- cand_blocks[[ci]]
               QVV <- .fast_gather_q(Qx_k, bp_Q_cand$qvv_pos[[ci]],
@@ -758,7 +818,7 @@ inla.check <- function(fit, blocks = NULL, kappa_design = 3,
             }
             rm(a_store, d_store)
           }
-          rm(Si, bp_Q_cand, bp_Si_cand)
+          suppressWarnings(rm(Si, bp_Q_cand, bp_Si_cand))
         }
       }
     }
@@ -768,13 +828,11 @@ inla.check <- function(fit, blocks = NULL, kappa_design = 3,
   ## integrate over hyperparameter nodes; BF unavailable if any node fails
   Mbar <- as.numeric(Mk %*% w)
   ok <- apply(is.finite(lBm), 1, all)
-  agg <- function(L) ifelse(ok, apply(sweep(L, 2, log(w), `+`), 1, logsumexp), NA_real_)
+  agg <- function(L) ifelse(ok, .rowLogSumExp(sweep(L, 2, log(w), `+`)), NA_real_)
   logB_minus <- agg(lBm); logB_plus <- agg(lBp)
-  logBF <- ifelse(ok, mapply(function(x, y) logsumexp(c(log(gamma / (gamma + 1)) + x,
-                                                        log(1 / (gamma + 1)) + y)),
-                             logB_minus, logB_plus), NA_real_)
+  logBF <- ifelse(ok, .rowLogSumExp(cbind(log(gamma / (gamma + 1)) + logB_minus,
+                                          log(1 / (gamma + 1)) + logB_plus)), NA_real_)
   BF <- exp(logBF)
-  adj <- sb_adjacency(parts$Qprior[[kmode]])
   rho2_mode <- rho2k[, kmode]
 
   ## Per-block flags and reading
@@ -798,7 +856,7 @@ inla.check <- function(fit, blocks = NULL, kappa_design = 3,
 
   tab <- data.frame(
     block = seq_len(N), m = dims, size = lengths(blocks),
-    boundary = vapply(blocks, function(V) length(sb_boundary(adj, V)), 1L),
+    boundary = .boundary_sizes(parts$Qprior[[kmode]], blocks),
     M = Mbar, kappa_hat = sb_kappa(Mbar, dims), rho2 = as.numeric(rho2k %*% w),
     rho2_mode = rho2_mode, min_a = apply(mina, 1, min),
     p_univ = .puniv_interp(Mbar, dims),
@@ -1344,4 +1402,44 @@ summary.inla.check <- function(object, ...) {
     result[[as.character(cid)]] <- do.call(rbind, block_data)
   }
   invisible(result)
+}
+
+
+## C++ block kernel switch (option for A/B testing; default on)
+.use_cpp <- function() !isFALSE(getOption("INLAcheck.cpp"))
+
+## Per-block extraction route and the sets whose Sigma entries it needs.
+.adaptive_sets <- function(D, MV, Nsets, blocks) {
+  Da <- methods::as(abs(methods::as(D, "generalMatrix")), "CsparseMatrix")
+  MD <- methods::as((Da %*% MV) != 0 | MV != 0, "CsparseMatrix")
+  Vp <- lapply(seq_len(ncol(MD)), function(bi) {
+    p1 <- MD@p[bi] + 1L; p2 <- MD@p[bi + 1L]
+    if (p1 > p2) integer(0) else MD@i[p1:p2] + 1L
+  })
+  rowsD <- Matrix::rowSums(Da) != 0
+  observed <- vapply(blocks, function(V) any(rowsD[V]), TRUE)
+  route <- ifelse(!observed, 0L, ifelse(lengths(Vp) < lengths(Nsets), 2L, 1L))
+  Fsets <- Nsets; Fsets[route == 2L] <- Vp[route == 2L]; Fsets[route == 0L] <- list(integer(0))
+  MF <- Matrix::sparseMatrix(i = unlist(Fsets), j = rep(seq_along(Fsets), lengths(Fsets)),
+                             x = 1, dims = c(nrow(D), length(Fsets)))
+  list(route = as.integer(route), Fsets = Fsets, MF = MF)
+}
+
+## Row-wise logsumexp dropping non-finite entries (same rule as logsumexp()).
+.rowLogSumExp <- function(L) {
+  L <- as.matrix(L); L[!is.finite(L)] <- -Inf
+  m <- do.call(pmax, c(lapply(seq_len(ncol(L)), function(j) L[, j]), list(na.rm = TRUE)))
+  out <- m + log(rowSums(exp(L - m)))
+  out[!is.finite(m)] <- -Inf
+  out
+}
+
+## |Markov blanket of V| for every block at once: |(nbrs(V) u V) \ V|, with the
+## same drop0 pattern that sb_adjacency() uses.
+.boundary_sizes <- function(Q, blocks) {
+  Qa <- methods::as(abs(methods::as(Matrix::drop0(Q), "generalMatrix")), "CsparseMatrix")
+  MV <- Matrix::sparseMatrix(i = unlist(blocks), j = rep(seq_along(blocks), lengths(blocks)),
+                             x = 1, dims = c(nrow(Q), length(blocks)))
+  MB <- methods::as((Qa %*% MV) != 0 | MV != 0, "CsparseMatrix")
+  as.integer(diff(MB@p) - lengths(blocks))
 }

@@ -77,13 +77,11 @@ inla.check.parts <- function(fit, weights = NULL, mean = c("mean", "improved.mea
   ## Sanity check: every observed component must have at least one node with D != 0.
   if (!is.null(parts$contents)) {
     ct <- parts$contents
+    obs_any <- Reduce(`|`, lapply(parts$D, function(Dk) Matrix::diag(Dk) != 0))
     for (j in seq_along(ct$tag)) {
       if (ct$tag[j] %in% c("Predictor", "APredictor")) next
       comp_idx <- seq.int(ct$start[j], length.out = ct$length[j])
-      has_obs <- vapply(seq_len(parts$K), function(k) {
-        any(Matrix::diag(parts$D[[k]])[comp_idx] != 0)
-      }, TRUE)
-      if (!any(has_obs))
+      if (!any(obs_any[comp_idx]))
         message("inla.check.parts: component '", ct$tag[j],
                 "' has D[i,i] = 0 on all nodes at every config; ",
                 "it may not receive observations (check the predictor)")
@@ -96,6 +94,15 @@ inla.check.parts <- function(fit, weights = NULL, mean = c("mean", "improved.mea
 #' Full symmetric sparse matrix from INLA storage (whole matrix or one triangle).
 #' @noRd
 sb_inla_sym <- function(Q) {
+  ## Fast exact path: INLA stores configs as the upper triangle of a dgCMatrix.
+  ## Verify that in O(nnz), then relabel the stored triangle as symmetric.
+  if (methods::is(Q, "dgCMatrix")) {
+    col <- rep.int(seq_len(ncol(Q)) - 1L, diff(Q@p))
+    if (all(Q@i <= col))
+      return(methods::new("dsCMatrix", i = Q@i, p = Q@p, x = Q@x, Dim = Q@Dim, uplo = "U"))
+    if (all(Q@i >= col))
+      return(methods::new("dsCMatrix", i = Q@i, p = Q@p, x = Q@x, Dim = Q@Dim, uplo = "L"))
+  }
   if (!inherits(Q, "Matrix")) Q <- methods::as(as.matrix(Q), "CsparseMatrix")
   Q <- methods::as(methods::as(Q, "CsparseMatrix"), "TsparseMatrix")  # sums duplicates
   if (Matrix::isSymmetric(Q)) return(Matrix::forceSymmetric(methods::as(Q, "CsparseMatrix")))

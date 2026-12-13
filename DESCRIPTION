@@ -15,7 +15,8 @@ Description: A refit-free, factorization-invariant check of latent Gaussianity
 License: MIT + file LICENSE
 Encoding: UTF-8
 Depends: R (>= 4.0)
-Imports: Matrix, methods, stats
+Imports: Matrix, methods, stats, Rcpp
+LinkingTo: Rcpp, RcppArmadillo
 Suggests: cli, INLA, testthat (>= 3.0.0), withr
 Config/testthat/edition: 3
 Additional_repositories: https://inla.r-inla-download.org/R/stable

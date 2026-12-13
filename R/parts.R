@@ -52,8 +52,18 @@ inla.check.parts.manual <- function(Qprior, Qpost, mu, weights, mu0 = NULL, cons
   Qpost  <- lapply(Qpost, as_sym)
 
   ## Data curvature D_k = Qpost - Qprior per node (sparse; nonzero where obs load).
+  ## Subtract the stored triangles directly when both use the same triangle
+  ## (Matrix's symmetric - symmetric path is slow); identical result.
+  tri <- function(S) methods::new("dgCMatrix", i = S@i, p = S@p, x = S@x, Dim = S@Dim)
   D <- lapply(seq_len(K), function(k) {
-    raw <- Qpost[[k]] - Qprior[[k]]
+    A <- Qpost[[k]]; B <- Qprior[[k]]
+    if (methods::is(A, "dsCMatrix") && methods::is(B, "dsCMatrix") && A@uplo == B@uplo) {
+      Rg <- tri(A) - tri(B)
+      thr <- if (length(Rg@x)) 1e-12 * max(abs(Rg@x)) else 0
+      Rg <- Matrix::drop0(Rg, tol = thr)
+      return(methods::new("dsCMatrix", i = Rg@i, p = Rg@p, x = Rg@x, Dim = Rg@Dim, uplo = A@uplo))
+    }
+    raw <- A - B
     thr <- if (length(raw@x)) 1e-12 * max(abs(raw@x)) else 0
     Matrix::forceSymmetric(Matrix::drop0(raw, tol = thr))
   })
@@ -99,14 +109,21 @@ sb_sigma_times <- function(parts, k, B) {
 #' @param Fsets list of integer vectors (one F(V) per block).
 #' @return a dsTMatrix with the augmented pattern. Stored zeros survive.
 #' @noRd
-sb_augmented_pattern <- function(P, Fsets, MF = NULL) {
-  n <- nrow(P); N <- length(Fsets)
+sb_augmented_pattern <- function(P, Fsets, MF = NULL, pattern = NULL) {
+  n <- nrow(P)
+  if (!is.null(pattern)) {
+    ## exactly the requested pairs (no all-pairs-within-set expansion)
+    S <- methods::as(methods::as(pattern, "generalMatrix"), "TsparseMatrix")
+  } else {
+  N <- length(Fsets)
   if (is.null(MF))
     MF <- Matrix::sparseMatrix(
       i = unlist(Fsets), j = rep(seq_len(N), lengths(Fsets)),
       x = 1, dims = c(n, N))
   S <- MF %*% Matrix::t(MF)
   S <- methods::as(S, "TsparseMatrix")
+  }
+  S <- methods::as(Matrix::forceSymmetric(methods::as(S + Matrix::t(S), "CsparseMatrix"), uplo = "U"), "TsparseMatrix")
   ut <- S@i <= S@j
   si <- S@i[ut]; sj <- S@j[ut]
 
@@ -129,9 +146,9 @@ sb_augmented_pattern <- function(P, Fsets, MF = NULL) {
 #'   returns the kriging-corrected Sigma_c entries directly.
 #' @return a CsparseMatrix (symmetric), or NULL if INLA is not available.
 #' @noRd
-sb_selinv <- function(P, Fsets, MF = NULL, constr = NULL) {
+sb_selinv <- function(P, Fsets = NULL, MF = NULL, constr = NULL, pattern = NULL) {
   if (!requireNamespace("INLA", quietly = TRUE)) return(NULL)
-  P_aug <- sb_augmented_pattern(P, Fsets, MF = MF)
+  P_aug <- sb_augmented_pattern(P, Fsets, MF = MF, pattern = pattern)
   constr_arg <- if (!is.null(constr))
     list(A = constr, e = rep(0, nrow(constr)))
   tryCatch(methods::as(INLA::inla.qinv(P_aug, constr = constr_arg), "CsparseMatrix"),
